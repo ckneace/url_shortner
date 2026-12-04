@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { brownfieldChecks, brownfieldPlan } from './brownfield.mjs';
+import { securityChecks, securityPlan } from './security.mjs';
+import { digest, validatePlan, Workflow } from './workflow.mjs';
+
+const check = (id, dependsOn = [], name = id) => ({ id, kind: 'check', check: name, dependsOn });
+const gate = (id, dependsOn) => ({ id, kind: 'approval', dependsOn });
+const plan = (...tasks) => ({ schemaVersion: 1, scenario: 'test', tasks });
+const artifact = [{ path: 'example.md', sha256: digest('example') }];
+
+test('rejects unknown dependencies, cycles, duplicate IDs and unknown checks', () => {
+  const known = new Set(['a', 'b']);
+  assert.throws(() => validatePlan(plan(check('a', ['unknown'])), known), /Unknown dependency/);
+  assert.throws(() => validatePlan(plan(check('a', ['b']), check('b', ['a'])), known), /cycle/);
+  assert.throws(() => validatePlan(plan(check('a'), check('a')), known), /duplicate/);
+  assert.throws(() => validatePlan(plan(check('missing')), known), /Unsupported/);
+});
+
+test('overlaps independent checks and waits for both before the join', async () => {
+  const starts = [];
+  const slow = Promise.withResolvers();
+  const workflow = new Workflow(':memory:', [
+    ['a', async () => {
+      starts.push('a');
+      await slow.promise;
+      return artifact;
+    }],
+    ['b', () => {
+      starts.push('b');
+      return artifact;
+    }],
+    ['join', () => {
+      starts.push('join');
+      return artifact;
+    }],
+  ]);
+  try {
+    const { id } = workflow.create(plan(check('a'), check('b'), check('join', ['a', 'b'])));
+    const dispatch = workflow.run(id);
+    assert.deepEqual(starts, ['a', 'b']);
+    await assert.rejects(workflow.run(id), /leased/);
+    assert.equal(workflow.status(id).tasks.join.state, 'pending');
+    slow.resolve();
+    assert.equal(await dispatch, 'complete');
+    assert.deepEqual(starts, ['a', 'b', 'join']);
+  } finally {
+    workflow.close();
+  }
+});
+
+test('approval survives reopening state and requires the exact subject', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'shortener-workflow-test-'));
+  const database = join(directory, 'state.db');
+  const checks = [['a', () => artifact]];
+  let workflow = new Workflow(database, checks);
+  try {
+    const { id } = workflow.create(plan(check('a'), gate('design', ['a']), check('after', ['design'], 'a')));
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    const subject = workflow.status(id).tasks.design.subject;
+    workflow.close();
+    workflow = new Workflow(database, checks);
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    assert.throws(() => workflow.decide(id, 'design', 'wrong', true), /not awaiting/);
+    assert.equal(workflow.status(id).tasks.after.attempts, 0);
+    assert.equal(workflow.decide(id, 'design', subject, true), 'approved');
+    assert.equal(await workflow.run(id), 'complete');
+    assert.ok(workflow.status(id).events.some(event => event.event === 'gate.approved'));
+  } finally {
+    workflow.close();
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('rejecting a gate blocks dependent tasks', async () => {
+  const workflow = new Workflow(':memory:', [['a', () => artifact]]);
+  try {
+    const { id } = workflow.create(plan(gate('design', []), check('a', ['design'])));
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    assert.equal(workflow.decide(id, 'design', workflow.status(id).tasks.design.subject, false), 'rejected');
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.equal(workflow.status(id).tasks.a.attempts, 0);
+  } finally {
+    workflow.close();
+  }
+});
+
+test('retries one transient check and validates its result', async () => {
+  let count = 0;
+  const workflow = new Workflow(':memory:', [['a', () => {
+    if (++count === 1) throw Object.assign(new Error('Busy'), { code: 'EBUSY' });
+    return artifact;
+  }]]);
+  try {
+    const { id } = workflow.create(plan(check('a')));
+    assert.equal(await workflow.run(id), 'complete');
+    assert.equal(workflow.status(id).tasks.a.attempts, 2);
+    assert.deepEqual(workflow.status(id).tasks.a.evidence, artifact);
+  } finally {
+    workflow.close();
+  }
+});
+
+test('failed evidence and exhausted retries stop downstream dispatch', async () => {
+  for (const [runCheck, attempts] of [
+    [() => [], 1],
+    [() => { throw Object.assign(new Error('Busy'), { code: 'EBUSY' }); }, 2],
+  ]) {
+    const workflow = new Workflow(':memory:', [['a', runCheck]]);
+    try {
+      const { id } = workflow.create(plan(check('a'), gate('followup', ['a'])));
+      assert.equal(await workflow.run(id), 'stopped');
+      assert.equal(workflow.status(id).tasks.a.attempts, attempts);
+      assert.equal(workflow.status(id).tasks.followup.state, 'pending');
+    } finally {
+      workflow.close();
+    }
+  }
+});
+
+test('a human scope decision revises the plan, carries the baseline and requires fresh approval', async () => {
+  const workflow = new Workflow(':memory:', [['snapshot', () => artifact], ['proposal', () => artifact]]);
+  try {
+    const initial = plan(check('baseline', [], 'snapshot'), check('discovery', [], 'proposal'),
+      gate('clarify', ['baseline', 'discovery']));
+    const revised = plan(check('baseline', [], 'snapshot'), check('candidate', ['baseline'], 'proposal'),
+      gate('design', ['candidate']), check('apply', ['design'], 'proposal'));
+    const { id, revision } = workflow.create(initial);
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    const subject = workflow.status(id).tasks.clarify.subject;
+    assert.throws(() => workflow.replan(id, revised, { gate: 'clarify', subject, source: '' }), /scope decision/);
+    const updated = workflow.replan(id, revised, { gate: 'clarify', subject, source: 'Simulated test choice' });
+    assert.notEqual(updated.revision, revision);
+    assert.deepEqual(updated.carried, ['baseline']);
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    assert.equal(workflow.status(id).tasks.baseline.attempts, 1);
+    assert.equal(workflow.status(id).tasks.apply.attempts, 0);
+    assert.throws(() => workflow.decide(id, 'design', subject, true), /not awaiting/);
+    assert.deepEqual(workflow.status(id).events.find(event => event.event === 'plan.revised').detail.invalidated,
+      ['discovery', 'clarify']);
+  } finally {
+    workflow.close();
+  }
+});
+
+test('security checks forbid a proposer or writer from skipping the design approval', async () => {
+  const checks = new Map(securityChecks('/unused', '/unused', () => assert.fail('Agent must not run')));
+  for (const operation of ['security-config', 'security-apply', 'security-maven']) {
+    await assert.rejects(checks.get(operation)({ plan: securityPlan(true), states: {} }),
+      { code: 'DESIGN_NOT_APPROVED' });
+  }
+});
+
+test('brownfield validation refuses to apply a migration before schema approval', async () => {
+  const checks = new Map(brownfieldChecks('/unused', '/unused', () => assert.fail('Agent must not run')));
+  await assert.rejects(checks.get('brownfield-verify')({ plan: brownfieldPlan(), states: {} }),
+    { code: 'SCHEMA_NOT_APPROVED' });
+});
+
+test('brownfield retry requires verified restoration and remains bounded', async () => {
+  const workflow = new Workflow(':memory:', [['verify', () => {
+    throw Object.assign(new Error('Validation failed'), { detail: { restored: true } });
+  }]]);
+  try {
+    const initial = { ...plan(gate('schema.approval', []),
+      check('validation.maven', ['schema.approval'], 'verify')), scenario: 'url-expiration' };
+    const { id } = workflow.create(initial);
+    assert.throws(() => workflow.retryRestoredBrownfield(id), /verified brownfield restore/);
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    const subject = workflow.status(id).tasks['schema.approval'].subject;
+    workflow.decide(id, 'schema.approval', subject, true, 'Simulated test approval');
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.equal(workflow.retryRestoredBrownfield(id).state, 'pending');
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.throws(() => workflow.retryRestoredBrownfield(id), /verified brownfield restore/);
+  } finally {
+    workflow.close();
+  }
+});

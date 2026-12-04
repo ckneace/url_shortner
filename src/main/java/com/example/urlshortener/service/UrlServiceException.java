@@ -19,7 +19,9 @@ public final class UrlServiceException extends RuntimeException {
 
     public enum Reason {
         INVALID_DESTINATION,
+        INVALID_EXPIRATION,
         LINK_NOT_FOUND,
+        LINK_EXPIRED,
         CODE_ALLOCATION_EXHAUSTED,
         STORAGE_UNAVAILABLE
     }

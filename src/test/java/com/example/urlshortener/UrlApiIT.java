@@ -6,7 +6,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,15 +21,20 @@ import javax.sql.DataSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class UrlApiIT {
     private static final String DESTINATION = "https://example.org/article?q=original";
@@ -164,7 +174,91 @@ class UrlApiIT {
         }
     }
 
+    @Test
+    void migratesLegacyLinkAndPreservesAnalytics(@TempDir Path faultyMigrations) throws Exception {
+        String schema = "shortener_it_" + UUID.randomUUID().toString().replace("-", "");
+        String code = "OldLink001";
+        try (var legacy = launch("", schema, "1")) {
+            var jdbc = legacy.getBean(JdbcClient.class);
+            jdbc.sql("INSERT INTO url_mappings (short_code, original_url, click_count) VALUES (?, ?, 7)")
+                    .params(code, DESTINATION).update();
+
+            // Inject a failing V2 after its DDL to verify PostgreSQL rolls back the entire migration.
+            String v1 = "V1__create_url_mappings.sql";
+            try (var source = UrlApiIT.class.getResourceAsStream("/db/migration/" + v1)) {
+                Files.copy(source, faultyMigrations.resolve(v1));
+            }
+            Files.writeString(faultyMigrations.resolve("V2__add_url_expiration.sql"),
+                    "ALTER TABLE url_mappings ADD COLUMN expires_at TIMESTAMPTZ;\nSELECT 1 / 0;\n");
+            var faulty = Flyway.configure().dataSource(legacy.getBean(DataSource.class))
+                    .schemas(schema).locations("filesystem:" + faultyMigrations).load();
+            assertThatThrownBy(faulty::migrate).isInstanceOf(FlywayException.class);
+            assertThat(jdbc.sql("SELECT click_count FROM url_mappings WHERE short_code = ?")
+                    .param(code).query(Long.class).single()).isEqualTo(7);
+            assertThat(jdbc.sql("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = ? AND table_name = 'url_mappings' AND column_name = 'expires_at'
+                    )
+                    """).param(schema).query(Boolean.class).single()).isFalse();
+        }
+        try (var upgraded = launch("", schema, "latest")) {
+            var jdbc = upgraded.getBean(JdbcClient.class);
+            assertThat(jdbc.sql("SELECT expires_at IS NULL FROM url_mappings WHERE short_code = ?")
+                    .param(code).query(Boolean.class).single()).isTrue();
+            assertThat(analytics(upgraded, code)).isEqualTo(7);
+            var redirect = get(upgraded, "/" + code);
+            assertThat(redirect.statusCode()).isEqualTo(302);
+            assertThat(redirect.headers().firstValue("Location")).contains(DESTINATION);
+            assertThat(analytics(upgraded, code)).isEqualTo(8);
+        }
+    }
+
+    @Test
+    void expiresLinksWithoutIncrementingAnalytics() throws Exception {
+        var future = OffsetDateTime.now(ZoneOffset.ofHours(-6)).plusDays(1).truncatedTo(ChronoUnit.SECONDS);
+        var response = post(baseline, JSON.writeValueAsString(Map.of("url", DESTINATION, "expiresAt", future.toString())),
+                "application/json");
+        assertThat(response.statusCode()).isEqualTo(201);
+        JsonNode body = JSON.readTree(response.body());
+        String code = body.path("shortCode").asText();
+        assertThat(body.path("expiresAt").asText()).isEqualTo(future.toInstant().toString());
+        assertThat(get(baseline, "/" + code).statusCode()).isEqualTo(302);
+        var jdbc = baseline.getBean(JdbcClient.class);
+        assertThat(jdbc.sql("SELECT expires_at FROM url_mappings WHERE short_code = ?")
+                .param(code).query(OffsetDateTime.class).single().toInstant()).isEqualTo(future.toInstant());
+        // Advance the persisted deadline without waiting for a real timer.
+        jdbc.sql("UPDATE url_mappings SET expires_at = statement_timestamp() WHERE short_code = ?")
+                .param(code).update();
+        var expired = get(baseline, "/" + code);
+        assertError(expired, 410, "SHORT_URL_EXPIRED");
+        assertThat(expired.headers().firstValue("Location")).isEmpty();
+        assertThat(analytics(baseline, code)).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsInvalidExpirationAndKeepsNoExpirationShape() throws Exception {
+        for (Object invalid : new Object[]{"not a date", "2099-01-01T00:00:00", "2000-01-01T00:00:00Z", 3}) {
+            assertError(post(baseline, JSON.writeValueAsString(Map.of("url", DESTINATION, "expiresAt", invalid)),
+                    "application/json"), 400, "INVALID_EXPIRATION");
+        }
+        for (String body : new String[]{
+                "{\"url\":\"" + DESTINATION + "\"}",
+                "{\"url\":\"" + DESTINATION + "\",\"expiresAt\":null}"
+        }) {
+            var response = post(baseline, body, "application/json");
+            assertThat(response.statusCode()).isEqualTo(201);
+            var created = JSON.readTree(response.body());
+            assertThat(created.has("expiresAt")).isFalse();
+            assertThat(get(baseline, "/" + created.path("shortCode").asText()).statusCode()).isEqualTo(302);
+        }
+    }
+
     private static ConfigurableApplicationContext launch(String profile) {
+        return launch(profile, SCHEMA, "latest");
+    }
+
+    private static ConfigurableApplicationContext launch(String profile, String schema, String migrationTarget) {
         String url = System.getenv("TEST_DATABASE_URL");
         String username = System.getenv("TEST_DATABASE_USERNAME");
         if (url == null || !url.matches("jdbc:postgresql://(?:127\\.0\\.0\\.1|localhost):[0-9]+/[a-zA-Z0-9_]+")
@@ -179,8 +273,9 @@ class UrlApiIT {
                         "spring.datasource.url=" + url,
                         "spring.datasource.username=" + username,
                         "spring.datasource.password=" + password,
-                        "spring.datasource.hikari.data-source-properties.currentSchema=" + SCHEMA,
-                        "spring.flyway.schemas=" + SCHEMA,
+                        "spring.datasource.hikari.data-source-properties.currentSchema=" + schema,
+                        "spring.flyway.schemas=" + schema,
+                        "spring.flyway.target=" + migrationTarget,
                         "shortener.public-base-url=http://short.example.test").applyTo(context))
                 .run("--spring.profiles.active=" + profile, "--logging.level.root=WARN", "--spring.main.banner-mode=off");
     }

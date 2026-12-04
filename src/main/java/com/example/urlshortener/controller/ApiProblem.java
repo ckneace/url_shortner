@@ -23,6 +23,11 @@ final class ApiProblem extends RuntimeException {
         return new ApiProblem(HttpStatus.NOT_FOUND, "SHORT_URL_NOT_FOUND", "Short link not found");
     }
 
+    static ApiProblem invalidExpiration() {
+        return new ApiProblem(HttpStatus.BAD_REQUEST, "INVALID_EXPIRATION",
+                "expiresAt must be a future ISO 8601 timestamp with a time-zone offset");
+    }
+
     ApiErrorResponse envelope(HttpServletRequest request) {
         var detail = new ApiErrorResponse.Detail(code, getMessage(), RequestLoggingFilter.requestId(request));
         return new ApiErrorResponse(detail);

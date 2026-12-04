@@ -5,6 +5,7 @@ import com.example.urlshortener.service.UrlServiceException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,7 +23,11 @@ class ApiExceptionHandler {
 
     @ExceptionHandler(ApiProblem.class)
     ResponseEntity<ApiErrorResponse> known(ApiProblem problem, HttpServletRequest request) {
-        return ResponseEntity.status(problem.status()).body(problem.envelope(request));
+        var response = ResponseEntity.status(problem.status());
+        if (problem.status() == HttpStatus.GONE) {
+            response.cacheControl(CacheControl.noStore());
+        }
+        return response.body(problem.envelope(request));
     }
 
     @ExceptionHandler(UrlServiceException.class)
@@ -30,7 +35,9 @@ class ApiExceptionHandler {
         ApiProblem problem = switch (exception.reason()) {
             case INVALID_DESTINATION -> new ApiProblem(HttpStatus.BAD_REQUEST, "INVALID_URL",
                     "url must be an absolute HTTP or HTTPS URL of at most 2048 bytes");
+            case INVALID_EXPIRATION -> ApiProblem.invalidExpiration();
             case LINK_NOT_FOUND -> ApiProblem.notFound();
+            case LINK_EXPIRED -> new ApiProblem(HttpStatus.GONE, "SHORT_URL_EXPIRED", "Short link has expired");
             case CODE_ALLOCATION_EXHAUSTED -> new ApiProblem(HttpStatus.SERVICE_UNAVAILABLE,
                     "CODE_SPACE_RETRY_EXHAUSTED", "Could not allocate a short code");
             case STORAGE_UNAVAILABLE -> storageUnavailable(exception, request);

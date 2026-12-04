@@ -1,5 +1,6 @@
 /target/
 /.orchestrator/
+/.idea/
 /.env
 /.env.*
 /.DS_Store

@@ -1,5 +1,8 @@
 package com.example.urlshortener.repository;
 
+import java.sql.Types;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -20,23 +23,36 @@ class JdbcUrlRepository implements UrlRepository {
     }
 
     @Override
-    public boolean insert(String shortCode, String destination) {
+    public boolean insert(String shortCode, String destination, Instant expiresAt) {
+        var timestamp = expiresAt == null ? null : expiresAt.atOffset(ZoneOffset.UTC);
         return execute(() -> jdbc.sql("""
-                INSERT INTO url_mappings (short_code, original_url)
-                VALUES (?, ?)
+                INSERT INTO url_mappings (short_code, original_url, expires_at)
+                VALUES (:shortCode, :destination, :expiresAt)
                 ON CONFLICT (short_code) DO NOTHING
-                """).params(shortCode, destination).update() == 1);
+                """).param("shortCode", shortCode).param("destination", destination)
+                .param("expiresAt", timestamp, Types.TIMESTAMP_WITH_TIMEZONE).update() == 1);
     }
 
     @Override
     public Optional<String> incrementClicksAndGetDestination(String shortCode) {
-        // Updating and returning the destination in one statement prevents lost increments.
+        // The expiration decision and increment share the same database statement.
         return execute(() -> jdbc.sql("""
                 UPDATE url_mappings
                 SET click_count = click_count + 1
                 WHERE short_code = ?
+                  AND (expires_at IS NULL OR expires_at > statement_timestamp())
                 RETURNING original_url
                 """).param(shortCode).query(String.class).optional());
+    }
+
+    @Override
+    public boolean isExpired(String shortCode) {
+        return execute(() -> jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM url_mappings
+                    WHERE short_code = ? AND expires_at <= statement_timestamp()
+                )
+                """).param(shortCode).query(Boolean.class).single());
     }
 
     @Override

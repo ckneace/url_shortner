@@ -1,0 +1,80 @@
+# URL shortener prototype
+
+This is a loopback-only Spring Boot service using Java 21, Maven, and PostgreSQL. See [the system design](SYSTEM_DESIGN.md) for the API contract and [the orchestration design](ORCHESTRATION.md) for the engineering workflow.
+
+The Java packages are `controller` for HTTP, `service` for the use cases, `repository` for the persistence interface and JDBC implementation, and `model` for data records. `Application` wires the service to its repository.
+
+## Run locally
+
+Start a local PostgreSQL instance and create a dedicated database owned by a non-superuser role. For example, from a PostgreSQL admin session use `createuser --pwprompt url_shortener` and `createdb --owner=url_shortener url_shortener`.
+
+```sh
+export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/url_shortener
+export SPRING_DATASOURCE_USERNAME=url_shortener
+export PUBLIC_BASE_URL=http://127.0.0.1:8080
+mvn spring-boot:run
+```
+
+Set `SPRING_DATASOURCE_PASSWORD` through your shell or secret manager before starting. Flyway applies the app's migrations at startup. The service listens at `127.0.0.1:8080` by default.
+
+```sh
+curl -i http://127.0.0.1:8080/api/urls \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.org/page"}'
+
+# Replace CODE with the returned shortCode.
+curl -i http://127.0.0.1:8080/CODE
+curl -i http://127.0.0.1:8080/api/urls/CODE/analytics
+```
+
+To make a link expire, add a future timestamp with an offset, for example `"expiresAt":"2099-01-01T12:00:00-06:00"`, to the create body. Missing or null means the link stays active. An expired link returns `410` and retains its existing analytics count.
+
+The default service has no authentication or rate limit. For the approved security exercise, restart with `SPRING_PROFILES_ACTIVE=security-demo`. The first ten creation attempts in a one-minute process-wide window are admitted. Further attempts return `429` with `Retry-After`. Redirect and analytics requests use their normal behavior. The quota resets when the process restarts.
+
+## Verify
+
+Run `mvn test` for unit tests. Create a separate disposable PostgreSQL database for integration tests. The integration test role must be able to create a schema in that database.
+
+```sh
+export TEST_DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/url_shortener_test
+export TEST_DATABASE_USERNAME=url_shortener_test
+mvn verify
+```
+
+Set `TEST_DATABASE_PASSWORD` if required. Failsafe requires an explicit loopback test database and creates a unique schema for each suite run. Use a disposable database so those schemas can be discarded after testing. Verify results in `target/surefire-reports/` and `target/failsafe-reports/`.
+
+## Coordinator development
+
+The initial Node.js 26 coordinator runs a local, read-only workspace review. It persists graph state and artifact hashes in SQLite, overlaps independent file checks, and pauses before the final documentation check for an explicit hash-bound decision.
+
+```sh
+node --test orchestrator/workflow.test.mjs
+node orchestrator/cli.mjs plan orchestrator/plans/workspace-review.json
+node orchestrator/cli.mjs run RUN_ID
+node orchestrator/cli.mjs status RUN_ID
+```
+
+Use the printed run ID in later commands. Inspect the evidence and copy the waiting gate's subject digest before using `approve RUN_ID review.gate SUBJECT` or `reject RUN_ID review.gate SUBJECT`. Use the same `node orchestrator/cli.mjs` prefix. Resume an approved run with `run RUN_ID`.
+
+This workspace review verifies local files and coordinator control flow.
+
+### Live security scenario
+
+Use an authenticated Codex CLI, a warm Maven cache, and the loopback PostgreSQL test database configured above. Run the following commands with the `node orchestrator/cli.mjs` prefix.
+
+1. `security-start` creates a run. Use its ID in `run RUN_ID` to ask Codex about the ambiguous request and snapshot the service with the rate limiter disabled.
+2. Review `status RUN_ID` and the discovery artifact. When the human selects creation-only throttling, run `security-replan RUN_ID CLARIFICATION_SUBJECT 'source of the real human decision'` to activate the revised plan.
+3. Run again. The planner proposes acceptance checks. Review the new design subject and use `approve RUN_ID design.approval DESIGN_SUBJECT 'source of the real human approval'` to authorize the isolated change.
+4. Run again with `TEST_DATABASE_URL` and `TEST_DATABASE_USERNAME` set. Codex proposes typed settings. The coordinator applies one profile file and runs offline Maven verification. A separate Codex invocation reviews the resulting test evidence. The run pauses at its release gate.
+
+Use `MAVEN_REPO_LOCAL` for a nondefault prewarmed Maven cache. Run state, evidence and the isolated Git checkout are under `.orchestrator/`. The agent sees only structured task inputs and has shell tools disabled. The coordinator writes the fixed configuration file and executes the trusted project tests. The existing Java limiter serves as shared baseline code, and the isolated baseline omits the profile configuration that activates it. The scenario shows a bounded configuration change and does not exercise arbitrary model-authored source changes.
+
+A failed Maven check reverts the configuration commit in the isolated checkout and verifies the baseline tree. It leaves the run stopped.
+
+### Brownfield expiration scenario
+
+From a checkout of the pre-expiration service, run `node orchestrator/cli.mjs brownfield-start`. To reuse an existing pre-expiration snapshot, pass its prior run ID to the same command. Run `node orchestrator/cli.mjs run RUN_ID` to obtain the live migration review and pause for schema approval.
+
+Inspect the proposal with `status RUN_ID`, then record the human decision with `approve RUN_ID schema.approval SUBJECT 'source of approval'` or `reject RUN_ID schema.approval SUBJECT 'source of rejection'`. Run the approved scenario with the local test database configured. The coordinator applies the candidate to the isolated snapshot, runs the regression suite, and asks a separate Codex invocation to review the results. The run records a separate release gate.
+
+If verification fails and the event records a verified source restore, fix the cause and use `brownfield-retry RUN_ID` before resuming. This permits one retry of the approved migration.

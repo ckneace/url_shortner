@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "scenario": "workspace-review",
+  "tasks": [
+    { "id": "design.check", "kind": "check", "check": "design-files", "dependsOn": [] },
+    { "id": "service.check", "kind": "check", "check": "service-files", "dependsOn": [] },
+    { "id": "review.gate", "kind": "approval", "dependsOn": ["design.check", "service.check"] },
+    { "id": "setup.check", "kind": "check", "check": "setup-file", "dependsOn": ["review.gate"] }
+  ]
+}

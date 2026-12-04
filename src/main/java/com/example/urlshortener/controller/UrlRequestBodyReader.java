@@ -1,7 +1,9 @@
 package com.example.urlshortener.controller;
 
 import java.io.IOException;
+import java.util.Set;
 
+import com.example.urlshortener.model.CreateUrlRequest;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,6 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 class UrlRequestBodyReader {
     private static final int BODY_LIMIT_BYTES = 16 * 1024;
+    private static final Set<String> CREATE_FIELDS = Set.of("url", "expiresAt");
 
     private final ObjectReader json;
 
@@ -23,7 +26,7 @@ class UrlRequestBodyReader {
                 DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     }
 
-    String readUrl(HttpServletRequest request) throws IOException {
+    CreateUrlRequest read(HttpServletRequest request) throws IOException {
         if (request.getContentLengthLong() > BODY_LIMIT_BYTES) {
             throw bodyTooLarge();
         }
@@ -33,11 +36,15 @@ class UrlRequestBodyReader {
             throw bodyTooLarge();
         }
         JsonNode body = readJson(bytes);
-        if (!body.isObject() || body.size() > 1 || (body.size() == 1 && !body.has("url"))) {
+        if (!body.isObject() || body.properties().stream().anyMatch(field -> !CREATE_FIELDS.contains(field.getKey()))) {
             throw new ApiProblem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Expected a JSON object containing url");
         }
+        JsonNode expiresAt = body.path("expiresAt");
+        if (!expiresAt.isMissingNode() && !expiresAt.isNull() && !expiresAt.isTextual()) {
+            throw ApiProblem.invalidExpiration();
+        }
         JsonNode url = body.path("url");
-        return url.isTextual() ? url.textValue() : null;
+        return new CreateUrlRequest(url.textValue(), expiresAt.textValue());
     }
 
     private JsonNode readJson(byte[] bytes) throws IOException {

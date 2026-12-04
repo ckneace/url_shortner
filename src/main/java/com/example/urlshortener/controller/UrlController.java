@@ -37,7 +37,7 @@ class UrlController {
     @PostMapping(path = CREATE_PATH, consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<CreatedUrl> create(HttpServletRequest request) throws IOException {
         requireLiteralPath(request, CREATE_PATH);
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(bodyReader.readUrl(request)));
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(bodyReader.read(request)));
     }
 
     @GetMapping(REDIRECT_PATH)
