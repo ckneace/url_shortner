@@ -1,0 +1,374 @@
+{
+  "metrics": {
+    "releaseSuccess": {
+      "matching": 3,
+      "total": 3,
+      "percent": 100
+    },
+    "runRetryFrequency": {
+      "matching": 2,
+      "total": 3,
+      "percent": 66.7
+    },
+    "verifiedCheckoutRollbackFrequency": {
+      "matching": 1,
+      "total": 3,
+      "percent": 33.3
+    },
+    "timeToRecovery": {
+      "samples": 2,
+      "meanSeconds": 123.5
+    },
+    "endToEndReleaseLatency": {
+      "samples": 3,
+      "meanSeconds": 1770.6
+    }
+  },
+  "runs": [
+    {
+      "id": "2921085b-4b52-4cc5-8951-950807bca2ae",
+      "scenario": "basic-url-shortener",
+      "revision": "cbbd45053f928a394bb82397d51dc49db1341d3cca2cb5e4c603bea2ec1f0f01",
+      "outcome": "release-approved",
+      "liveCodexTasks": [
+        "test-plan",
+        "design",
+        "generate",
+        "source-review",
+        "review"
+      ],
+      "attempts": [
+        {
+          "id": "33a262d9-a1f1-4df1-9f0d-ce1bc1f76e43",
+          "task": "scaffold",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:45:39.278Z",
+          "finishedAt": "2026-12-04T18:45:39.482Z",
+          "result": "succeeded"
+        },
+        {
+          "id": "6bca74b2-d944-4117-8f59-2087e229abac",
+          "task": "design",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:45:39.483Z",
+          "finishedAt": "2026-12-04T18:45:55.698Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "1b8bf9ae-a8e6-4ab1-b905-becd03531c2d",
+          "task": "test-plan",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:45:39.483Z",
+          "finishedAt": "2026-12-04T18:45:49.070Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "24fe3225-8c56-4e52-aff2-2f25dcb8b426",
+          "task": "generate",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:47:58.833Z",
+          "finishedAt": "2026-12-04T18:49:46.791Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "c0b19d9e-d64d-4175-9c8c-4b0e65621c13",
+          "task": "source-review",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:49:46.792Z",
+          "finishedAt": "2026-12-04T18:49:59.842Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "3230ab00-6e13-4787-8a0d-2fd854e0a019",
+          "task": "maven",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:49:59.842Z",
+          "finishedAt": "2026-12-04T18:50:01.744Z",
+          "result": "failed",
+          "exit": 1
+        },
+        {
+          "id": "6408d776-2580-4dae-b1dd-1323239fb521",
+          "task": "generate",
+          "attempt": 2,
+          "startedAt": "2026-12-04T18:52:14.586Z",
+          "finishedAt": "2026-12-04T18:52:46.179Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "4e19a5e5-28ea-4d64-a44a-d357017e3a97",
+          "task": "source-review",
+          "attempt": 2,
+          "startedAt": "2026-12-04T18:52:46.179Z",
+          "finishedAt": "2026-12-04T18:53:00.030Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "d1c8a5fa-bc4b-4b0a-bb7a-d06388676be1",
+          "task": "maven",
+          "attempt": 2,
+          "startedAt": "2026-12-04T18:53:00.031Z",
+          "finishedAt": "2026-12-04T18:53:07.732Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "13216e62-ddd7-4ef0-87af-de756b89b658",
+          "task": "review",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:53:07.732Z",
+          "finishedAt": "2026-12-04T18:53:15.046Z",
+          "result": "succeeded",
+          "exit": 0
+        }
+      ],
+      "approvals": [
+        {
+          "event": "gate.approved",
+          "task": "design.approval",
+          "at": "2026-12-04T18:47:56.269Z",
+          "revision": "cbbd45053f928a394bb82397d51dc49db1341d3cca2cb5e4c603bea2ec1f0f01",
+          "subject": "3ca9805834646cb0d3fe2bd8f31cd6e09be036a595d3cd37bfb16626ec091cae"
+        },
+        {
+          "event": "gate.approved",
+          "task": "release.approval",
+          "at": "2026-12-04T18:55:29.765Z",
+          "revision": "cbbd45053f928a394bb82397d51dc49db1341d3cca2cb5e4c603bea2ec1f0f01",
+          "subject": "1bd8e07f776e520568c67d063aa13b16694e10130c5703cc8f4d7cde5535db94"
+        }
+      ],
+      "replans": [],
+      "validation": {
+        "unitTests": 18,
+        "integrationTests": 5,
+        "exit": 0,
+        "report": {
+          "path": "2921085b-4b52-4cc5-8951-950807bca2ae/verification.json",
+          "sha256": "7cd773d2479bbe62d60660fb8022b604b35e224caf0c57e96f2355b3a7c5e205"
+        }
+      },
+      "retried": true,
+      "checkoutRestored": false,
+      "recoveredIncidents": 1,
+      "releaseLatencySeconds": 611.5
+    },
+    {
+      "id": "caa28e27-2afb-446a-9850-94f62647ba33",
+      "scenario": "url-expiration",
+      "revision": "6db32f1fad09599c4f9885573acd4722956718789052166b5925537830826e9a",
+      "outcome": "release-approved",
+      "liveCodexTasks": [
+        "schema.propose",
+        "validation.review"
+      ],
+      "attempts": [
+        {
+          "id": "db1b4254-bd8e-443c-9fda-604bea31d135",
+          "task": "baseline.snapshot",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:19:08.592Z",
+          "finishedAt": "2026-12-04T18:19:08.734Z",
+          "result": "succeeded"
+        },
+        {
+          "id": "13e4476f-1161-48f5-9093-61be3505ee88",
+          "task": "schema.propose",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:19:08.734Z",
+          "finishedAt": "2026-12-04T18:19:21.354Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "790696e1-9cc8-4984-9dfc-aa37381fe693",
+          "task": "validation.maven",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:24:13.868Z",
+          "finishedAt": "2026-12-04T18:24:22.041Z",
+          "result": "failed",
+          "checkoutRestored": true
+        },
+        {
+          "id": "64b76daa-c19a-400f-984e-422ab6e3d872",
+          "task": "validation.maven",
+          "attempt": 2,
+          "startedAt": "2026-12-04T18:25:14.845Z",
+          "finishedAt": "2026-12-04T18:25:23.010Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "cca8a3e4-3359-44d4-a542-31e7be2eb4c8",
+          "task": "validation.review",
+          "attempt": 1,
+          "startedAt": "2026-12-04T18:25:23.010Z",
+          "finishedAt": "2026-12-04T18:25:31.266Z",
+          "result": "succeeded",
+          "exit": 0
+        }
+      ],
+      "approvals": [
+        {
+          "event": "gate.approved",
+          "task": "schema.approval",
+          "at": "2026-12-04T18:22:02.931Z",
+          "revision": "6db32f1fad09599c4f9885573acd4722956718789052166b5925537830826e9a",
+          "subject": "0d0dd7fa9fa1380fdaa3b467d6a949ec7c22a9b8bb7b5000455c1790816ae599"
+        },
+        {
+          "event": "gate.approved",
+          "task": "release.approval",
+          "at": "2026-12-04T18:36:16.277Z",
+          "revision": "6db32f1fad09599c4f9885573acd4722956718789052166b5925537830826e9a",
+          "subject": "2f00aa7dd693f6aea7c12c0b208415cf9f17b1d36165bb60dc69123a364622ea"
+        }
+      ],
+      "replans": [],
+      "validation": {
+        "unitTests": 19,
+        "integrationTests": 9,
+        "exit": 0,
+        "report": {
+          "path": "caa28e27-2afb-446a-9850-94f62647ba33/verification.json",
+          "sha256": "5015e3157a6882bbbfbbb5fdcb066ba8c0d0d93c47fab66b69db08178ae412fb"
+        }
+      },
+      "retried": true,
+      "checkoutRestored": true,
+      "recoveredIncidents": 1,
+      "releaseLatencySeconds": 1038.1
+    },
+    {
+      "id": "a9e86d03-dfe0-4bbf-bcfe-91a1b6eae3ed",
+      "scenario": "creation-rate-limit",
+      "revision": "5df63484c4d5b422630839f1d3b90264947d7368a715d6928e405b35118b62db",
+      "outcome": "release-approved",
+      "liveCodexTasks": [
+        "scope.propose",
+        "plan.refine",
+        "config.propose",
+        "validation.review"
+      ],
+      "attempts": [
+        {
+          "id": "de0e3d58-27e8-441e-8da2-c252c657d467",
+          "task": "baseline.snapshot",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:56:51.849Z",
+          "finishedAt": "2026-12-04T17:56:51.974Z",
+          "result": "succeeded"
+        },
+        {
+          "id": "57a69d7e-880c-4e28-a862-bc28bbb8e860",
+          "task": "scope.propose",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:56:51.850Z",
+          "finishedAt": "2026-12-04T17:56:58.619Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "aaf578ef-ab55-4062-adfb-cdf45d4d39d9",
+          "task": "plan.refine",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:57:25.395Z",
+          "finishedAt": "2026-12-04T17:57:33.886Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "520d9de0-3ebc-4949-bd6e-d0b63f0e9f94",
+          "task": "config.propose",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:59:18.911Z",
+          "finishedAt": "2026-12-04T17:59:23.847Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "716c2302-e283-46dd-9dd0-19b6b4189b1f",
+          "task": "config.apply",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:59:23.847Z",
+          "finishedAt": "2026-12-04T17:59:23.937Z",
+          "result": "succeeded"
+        },
+        {
+          "id": "584d15b1-bb2f-47e2-b4e4-b95a65fdc72e",
+          "task": "validation.maven",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:59:23.937Z",
+          "finishedAt": "2026-12-04T17:59:31.667Z",
+          "result": "succeeded",
+          "exit": 0
+        },
+        {
+          "id": "a34bb9dc-067d-4094-a818-1c4999e91ca0",
+          "task": "validation.review",
+          "attempt": 1,
+          "startedAt": "2026-12-04T17:59:31.667Z",
+          "finishedAt": "2026-12-04T17:59:37.727Z",
+          "result": "succeeded",
+          "exit": 0
+        }
+      ],
+      "approvals": [
+        {
+          "event": "scope.selected",
+          "task": "scope.clarify",
+          "at": "2026-12-04T17:57:22.926Z",
+          "revision": "4e7b05542b0fa6e818dfc6577a82f0a7394105e5246f33c4d4d4aacc3b459bc3",
+          "subject": "f3ecb2368d1c277516144df3ca0e7b532cc72cc3bbe7e47efb420c1328207a43"
+        },
+        {
+          "event": "gate.approved",
+          "task": "design.approval",
+          "at": "2026-12-04T17:59:16.112Z",
+          "revision": "5df63484c4d5b422630839f1d3b90264947d7368a715d6928e405b35118b62db",
+          "subject": "5935ab652391f317a9cf94fe997fd567bf81149f6950d6b740bd56ce88d33b38"
+        },
+        {
+          "event": "gate.approved",
+          "task": "release.approval",
+          "at": "2026-12-04T18:57:47.239Z",
+          "revision": "5df63484c4d5b422630839f1d3b90264947d7368a715d6928e405b35118b62db",
+          "subject": "8524afec5f9ca1f9e8d2f8d57936bf9e3e1ad733db9f5be03b7f544051f384dd"
+        }
+      ],
+      "replans": [
+        {
+          "at": "2026-12-04T17:57:22.934Z",
+          "from": "4e7b05542b0fa6e818dfc6577a82f0a7394105e5246f33c4d4d4aacc3b459bc3",
+          "to": "5df63484c4d5b422630839f1d3b90264947d7368a715d6928e405b35118b62db",
+          "carried": [
+            "baseline.snapshot"
+          ],
+          "invalidated": [
+            "scope.propose",
+            "scope.clarify"
+          ]
+        }
+      ],
+      "validation": {
+        "unitTests": 19,
+        "integrationTests": 6,
+        "exit": 0,
+        "report": {
+          "path": "a9e86d03-dfe0-4bbf-bcfe-91a1b6eae3ed/verification.json",
+          "sha256": "7218403103ae130c715bf2d8e59adaa53f0659054f0b25c913678484d544f4eb"
+        }
+      },
+      "retried": false,
+      "checkoutRestored": false,
+      "recoveredIncidents": 0,
+      "releaseLatencySeconds": 3662
+    }
+  ]
+}

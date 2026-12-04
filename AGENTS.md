@@ -34,6 +34,7 @@ References: [OpenAI AGENTS.md guidance](https://learn.chatgpt.com/docs/agent-con
 
 - Use the Node.js coordinator and the existing authorized Codex CLI. SQLite is for coordinator state. PostgreSQL stores product data.
 - Keep Planner/Architect, Developer, and Validator role instructions in separate files under `agents/`. Record inputs, artifact hashes, validation results, and real human decisions with run and task identifiers.
+- Give implementation tasks the specific files or interfaces in scope, the approved behavior and edge cases, and the exact acceptance checks. Record changed files, commands, results, and deviations so the next role can review the work.
 - Allow independent read-only tasks to overlap. Serialize writes in an isolated run worktree and use verified sandbox permissions. Preserve the user's original checkout.
 - Run fixed validation commands outside model prompts. Bind design and release decisions to their reviewed content. Mark stale decisions and preserve failure evidence on retry, rollback, or safe stop.
 

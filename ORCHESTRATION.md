@@ -7,6 +7,8 @@
 - **Repository state at review:** empty `main` branch with no commits
 - **Primary objective:** demonstrate controlled, observable, real-agent engineering execution without building a general-purpose agent platform
 
+For the delivered capabilities, actual scenario records, measured metrics, and limits, see the [final engineering summary](ENGINEERING_SUMMARY.md). This design also describes extensions to the local implementation.
+
 ## 1. Design summary
 
 Build a small deterministic Node.js coordinator around the installed Codex CLI. The coordinator, not an agent, owns the task graph, lifecycle state, permissions, approval gates, validation, retries, rollback/safe stop, replanning, and metrics. Codex supplies bounded role-based engineering work through one adapter. A fake adapter exists only for deterministic coordinator tests and can never count as live execution evidence.
@@ -88,15 +90,15 @@ Coordinator CLI (deterministic Node process)
 
 ### 4.1 Coordinator CLI
 
-The first version needs only these commands:
+The current CLI exposes the following workflow commands. See the [README](README.md#coordinator-development) for runnable examples.
 
-- `preflight` — verify Git baseline, Node/SQLite, Codex invocation and sandbox behavior. For service runs, verify Java 21, Maven, the dependency cache, and a disposable PostgreSQL connection.
-- `plan <scenario>` — run the fixed read-only planning bootstrap (`req.normalize`, then `plan.propose`), deterministically validate the Planner's candidate downstream DAG, and persist the merged immutable plan revision without dispatching implementation work.
-- `run <run-id>` / `resume <run-id>` — acquire the run lease and dispatch eligible work.
-- `status <run-id>` — show tasks, gates, failures, and current revision.
-- `approve|reject <run-id> <gate> --subject <hash> --actor <label> --note <text>` — record a human decision for the exact gate dependency-closure hash; the active plan revision is recorded automatically.
-- `replan <run-id> <plan-file>` — validate a proposed revision, calculate invalidation, and wait for any required renewed approval.
-- `report <run-id>` — render acceptance traceability, events, metrics, and implemented/partial/simulated/not-implemented labels.
+- `greenfield-start`, `brownfield-start`, and `security-start` create a validated built-in graph. `plan <file>` loads a local workspace-check graph.
+- `run <run-id>` acquires the run lease and dispatches eligible work. The same command resumes execution after an approval.
+- `status <run-id>` shows tasks, gates, failures, and the current revision.
+- `approve|reject <run-id> <gate> <subject> <human-source>` records a human decision for the current gate subject and plan revision.
+- `security-replan <run-id> <clarification-subject> <human-source>` records the supported scope decision, preserves unchanged baseline evidence, and activates the revised graph.
+- `greenfield-retry <run-id>` and `brownfield-retry <run-id>` allow one repair or retry after the corresponding verified failure.
+- `report <run-id> [run-id ...]` emits approval subjects, attempt timing, verified test totals, and reliability metrics for selected demo runs.
 
 No command merges to `main`, pushes, deploys, or publishes. A release-ready result remains on a reviewable run branch until a separate human action.
 
@@ -485,28 +487,23 @@ Every event has a monotonic ID, UTC timestamp, run ID, optional task/attempt ID,
 - artifact hash and current Git commit;
 - approval-wait and active execution durations.
 
-Metrics are queries over actual event/state records:
+The current `report` computes these metrics from recorded events and task state:
 
 | Metric | Formula |
 |---|---|
-| Run success rate | release-ready terminal runs / all terminal runs. |
-| Task first-pass success | executable tasks succeeding on attempt 1 / executable tasks attempted. |
-| Eventual task success | executable tasks succeeding within budget / executable tasks attempted. |
-| Retry frequency | tasks with more than one attempt / executable tasks attempted. |
-| Rollback frequency | runs with at least one rollback / runs that reached implementation. |
-| MTTR | mean time from first failure to verified restoration and successful resumption, for recovered incidents only. |
-| Time to containment | time from first failure to verified safe stop, reported separately; it is not repair. |
-| End-to-end latency | run creation to terminal state; report wall time and active time excluding approval wait separately. |
+| Release success | Release-approved runs / selected terminal runs. |
+| Run retry frequency | Runs with a second attempt / selected runs. |
+| Verified checkout rollback frequency | Runs recording a verified checkout restore / selected runs. |
+| MTTR | Mean from the first failed attempt to the next successful attempt of the same task, for resolved incidents. |
+| End-to-end release latency | Wall time from plan creation to human release approval, including approval waits. |
 
-Every metric reports numerator, denominator, and sample size. Safe-stopped but unrecovered incidents remain unresolved and are excluded from MTTR while still being counted and listed. If there is no eligible sample, report `N/A`; never invent values from a planned or simulated run. Local timestamps, actor labels, and SQLite events are not audit-grade proof, and the final summary must say so.
+Rates carry the numerator and denominator. Means carry the sample size and use `null` when a sample is empty. The checked-in evidence selects three completed live runs and excludes deterministic fixtures. Task first-pass rates, active-time breakdowns, and authenticated audit records are extensions. The SQLite owner can edit local records, so audit integrity in production would require an external protected store. [Measured results](ENGINEERING_SUMMARY.md#measured-workflow-reliability)
 
 ## 14. Required demonstration scenarios
 
-### Current live slice
+### Current live workflows
 
-The runnable security scenario uses the existing limiter as baseline code and omits its activation file from an isolated Git snapshot. Real Codex tasks clarify scope, refine acceptance checks, propose typed settings, and review test evidence. The coordinator records the operator's decisions, builds the dependency graph from the selected scope, and writes the approved profile file. It runs Maven offline against disposable loopback PostgreSQL, then requires a release decision for that run.
-
-In this slice, agents receive structured inputs in a scratch directory, run read-only with shell tools disabled, and produce schema-validated values. Coordinator-owned code makes the single configuration change. Tests execute trusted project source, with no executable model output. The remaining sections describe the fuller design, including source-writing agents, broader isolation, and the other scenarios.
+The three built-in graphs use real Codex tasks with structured inputs and outputs. The coordinator owns workspace writes and test execution. Greenfield generates source under a fixed Java layout and executes the reviewed candidate inside a verified sandbox. Brownfield uses a live migration review and applies the prepared candidate. Security activates an existing limiter using approved profile settings. New runs write a release-notes artifact with verified test, review, and documentation references before asking for human release approval. The [portable run evidence](evidence/demo-runs.json) records the original three live runs.
 
 ### 14.1 Bootstrap boundary
 

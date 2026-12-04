@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { codexTask } from './codex.mjs';
 import { hostEnv, runProcess } from './process.mjs';
-import { digest } from './workflow.mjs';
+import { digest, hasReleaseNotes, releaseTasks } from './workflow.mjs';
 
 const profilePath = 'src/main/resources/application-security-demo.properties';
 const main = 'src/main/java/com/example/urlshortener/';
@@ -30,7 +30,7 @@ const gate = (id, ...dependsOn) => ({ id, kind: 'approval', dependsOn });
 const baseline = check('baseline.snapshot', 'security-baseline');
 const scenarios = ['creation-limit', 'analytics-access', 'destination-review'];
 
-export function securityPlan(revised = false) {
+export function securityPlan(revised = false, withNotes = false) {
   return {
     schemaVersion: 1,
     scenario: 'creation-rate-limit',
@@ -43,7 +43,7 @@ export function securityPlan(revised = false) {
       check('config.apply', 'security-apply', 'config.propose'),
       check('validation.maven', 'security-maven', 'config.apply'),
       check('validation.review', 'security-review', 'validation.maven'),
-      gate('release.approval', 'validation.review'),
+      ...releaseTasks('validation.review', withNotes),
     ] : [
       baseline,
       check('scope.propose', 'security-discovery'),
@@ -106,11 +106,11 @@ export function securityChecks(root, stateDir, agent = codexTask) {
       return { evidence: await artifact(context, 'baseline.json', snapshot), detail: snapshot };
     }],
     ['security-discovery', context => live(context, 'planner', 'discovery.json',
-      { request: context.plan.request, choices: scenarios, localOnly: true },
+      { scenario: 'ambiguous security request', request: context.plan.request, choices: scenarios, localOnly: true },
       { clarification: str, choices: list(enumOf(scenarios)), tradeoffs: str },
       value => new Set(value.choices).size === scenarios.length)],
     ['security-plan', context => live(context, 'planner', 'revised-plan.json',
-      { selected: scope, authentication: 'excluded', checks: testChecks,
+      { scenario: 'revised security request', selected: scope, authentication: 'excluded', checks: testChecks,
         proposedSteps: ['enable profile configuration', 'run Maven verification', 'review evidence'] },
       { rationale: str, checks: list(enumOf(testChecks)), limitation: str },
       value => new Set(value.checks).size === testChecks.length)],
@@ -179,7 +179,7 @@ export function securityChecks(root, stateDir, agent = codexTask) {
 }
 
 function requireDesignApproval(context) {
-  if (JSON.stringify(context.plan) !== JSON.stringify(securityPlan(true))
+  if (JSON.stringify(context.plan) !== JSON.stringify(securityPlan(true, hasReleaseNotes(context.plan)))
       || context.states['design.approval']?.state !== 'approved') {
     throw Object.assign(new Error('The revised design requires human approval'), { code: 'DESIGN_NOT_APPROVED' });
   }

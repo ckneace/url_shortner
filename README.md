@@ -1,6 +1,6 @@
 # URL shortener prototype
 
-This is a loopback-only Spring Boot service using Java 21, Maven, and PostgreSQL. See [the system design](SYSTEM_DESIGN.md) for the API contract and [the orchestration design](ORCHESTRATION.md) for the engineering workflow.
+This is a loopback-only Spring Boot service using Java 21, Maven, and PostgreSQL. Start with the [final engineering summary](ENGINEERING_SUMMARY.md) for the three recorded scenarios and measured workflow reliability. Use the [interview walkthrough](INTERVIEW_WALKTHROUGH.md) for the live demo, the [system design](SYSTEM_DESIGN.md) for the API, and the [orchestration design](ORCHESTRATION.md) for governance and control flow.
 
 The Java packages are `controller` for HTTP, `service` for the use cases, `repository` for the persistence interface and JDBC implementation, and `model` for data records. `Application` wires the service to its repository.
 
@@ -58,6 +58,8 @@ Use the printed run ID in later commands. Inspect the evidence and copy the wait
 
 This workspace review verifies local files and coordinator control flow.
 
+The three demo workflows collect release notes after validation and independent review. The coordinator verifies the test and review artifacts, records documentation hashes in `.orchestrator/RUN_ID/release-notes.json`, and waits for a human release decision. Use `node orchestrator/cli.mjs report RUN_ID [RUN_ID ...]` to inspect selected built-in runs, their approvals, and measured reliability. The [portable evidence export](evidence/demo-runs.json) contains the original three run records without the local state database or raw logs.
+
 ### Greenfield URL shortener scenario
 
 The `greenfield-demo` branch preserves the clean scaffold and the approved generated service. To check that branch directly, configure the disposable PostgreSQL variables above and select the five greenfield HTTP tests:
@@ -87,7 +89,7 @@ A failed Maven check reverts the configuration commit in the isolated checkout a
 
 ### Brownfield expiration scenario
 
-From a checkout of the pre-expiration service, run `node orchestrator/cli.mjs brownfield-start`. To reuse an existing pre-expiration snapshot, pass its prior run ID to the same command. Run `node orchestrator/cli.mjs run RUN_ID` to obtain the live migration review and pause for schema approval.
+From `main`, run `node orchestrator/cli.mjs brownfield-start`. The coordinator uses the pinned pre-expiration Git commit from this repository’s history. Use a full clone so the commit is available. To reuse a saved pre-expiration snapshot, pass its prior run ID to the same command. Run `node orchestrator/cli.mjs run RUN_ID` to obtain the live migration review and pause for schema approval.
 
 Inspect the proposal with `status RUN_ID`, then record the human decision with `approve RUN_ID schema.approval SUBJECT 'source of approval'` or `reject RUN_ID schema.approval SUBJECT 'source of rejection'`. Run the approved scenario with the local test database configured. The coordinator applies the candidate to the isolated snapshot, runs the regression suite, and asks a separate Codex invocation to review the results. The run records a separate release gate.
 

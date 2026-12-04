@@ -6,8 +6,9 @@ import { test } from 'node:test';
 
 import { brownfieldChecks, brownfieldPlan } from './brownfield.mjs';
 import { greenfieldChecks, greenfieldPlan } from './greenfield.mjs';
+import { reportRuns } from './report.mjs';
 import { securityChecks, securityPlan } from './security.mjs';
-import { digest, validatePlan, Workflow } from './workflow.mjs';
+import { digest, releaseTasks, validatePlan, Workflow } from './workflow.mjs';
 
 const check = (id, dependsOn = [], name = id) => ({ id, kind: 'check', check: name, dependsOn });
 const gate = (id, dependsOn) => ({ id, kind: 'approval', dependsOn });
@@ -212,4 +213,48 @@ test('brownfield retry requires verified restoration and remains bounded', async
   } finally {
     workflow.close();
   }
+});
+
+test('release waits for documentation evidence in each new demo plan', async () => {
+  for (const demo of [greenfieldPlan(true), brownfieldPlan(undefined, true), securityPlan(true, true)]) {
+    const review = demo.scenario === 'basic-url-shortener' ? 'review' : 'validation.review';
+    assert.deepEqual(demo.tasks.slice(-2), [
+      check('release.notes', [review], 'release-notes'), gate('release.approval', ['release.notes']),
+    ]);
+  }
+  const workflow = new Workflow(':memory:', [['review', () => artifact], ['release-notes', () => []]]);
+  try {
+    const { id } = workflow.create(plan(check('review'), ...releaseTasks('review', true)));
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.equal(workflow.status(id).tasks['release.approval'].state, 'pending');
+  } finally {
+    workflow.close();
+  }
+});
+
+test('metrics use terminal runs and measured recoveries without exporting raw details', () => {
+  const event = (second, event, task, detail = {}) => ({ at: new Date(second * 1000).toISOString(), event, task, detail });
+  const revision = digest('revision');
+  const run = { id: 'demo', revision, scenario: 'url-expiration', tasks: {
+    'validation.maven': { state: 'succeeded', evidence: artifact }, 'release.approval': { state: 'approved' },
+  }, events: [
+    event(1, 'plan.created'),
+    event(2, 'attempt.failed', 'validation.maven', { restored: true, logs: 'private log' }),
+    event(3, 'attempt.started', 'validation.maven', { attempt: 2 }),
+    event(7, 'attempt.succeeded', 'validation.maven', { exit: 0, unitTests: 1, integrationTests: 2 }),
+    event(11, 'gate.approved', 'release.approval', { revision, subject: 'subject', source: 'private decision' }),
+  ] };
+  const waiting = { ...run, id: 'waiting', tasks: { 'release.approval': { state: 'awaiting_approval' } }, events: [] };
+  const stopped = { ...waiting, id: 'stopped', tasks: { 'validation.maven': { state: 'failed' } } };
+  const result = reportRuns([run, waiting, stopped]);
+  assert.deepEqual(result.metrics, {
+    releaseSuccess: { matching: 1, total: 2, percent: 50 },
+    runRetryFrequency: { matching: 1, total: 3, percent: 33.3 },
+    verifiedCheckoutRollbackFrequency: { matching: 1, total: 3, percent: 33.3 },
+    timeToRecovery: { samples: 1, meanSeconds: 5 },
+    endToEndReleaseLatency: { samples: 1, meanSeconds: 10 },
+  });
+  assert.equal(result.runs[0].validation.integrationTests, 2);
+  assert.doesNotMatch(JSON.stringify(result), /private (?:log|decision)/);
+  assert.deepEqual(reportRuns([waiting]).metrics.timeToRecovery, { samples: 0, meanSeconds: null });
 });

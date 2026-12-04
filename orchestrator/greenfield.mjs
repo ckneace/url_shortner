@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { codexTask } from './codex.mjs';
 import { runProcess } from './process.mjs';
 import { git, runArtifacts } from './security.mjs';
-import { digest } from './workflow.mjs';
+import { digest, hasReleaseNotes, releaseTasks } from './workflow.mjs';
 
 const reference = '8fa28e3b68a9585a1a5b1dafe154dba88eb17c64';
 const java = 'src/main/java/com/example/urlshortener/';
@@ -49,7 +49,7 @@ const generatedFile = context => context.states.generate.attempts === 1
 const reviewFile = context => context.states['source-review'].attempts === 1
   ? 'source-review.json' : 'revised-source-review.json';
 
-export function greenfieldPlan() {
+export function greenfieldPlan(withNotes = false) {
   return { schemaVersion: 1, scenario: 'basic-url-shortener', contract, tasks: [
     check('scaffold'),
     check('design', 'scaffold'),
@@ -59,7 +59,7 @@ export function greenfieldPlan() {
     check('source-review', 'generate'),
     check('maven', 'source-review'),
     check('review', 'maven'),
-    gate('release.approval', 'review'),
+    ...releaseTasks('review', withNotes),
   ] };
 }
 
@@ -96,8 +96,10 @@ export function greenfieldChecks(root, stateDir, agent = codexTask) {
       return { evidence: await artifact(context, 'baseline.json', snapshot), detail: snapshot };
     }],
     ['greenfield-design', context => live(context, 'planner', 'design.json',
-      { scenario: 'clean URL shortener', contract, files, schema: 'approved V1 supplied in scaffold' },
-      { design: str, risks: str, invariants: str })],
+      { scenario: 'clean URL shortener', contract, files, schema: 'approved V1 supplied in scaffold',
+        objective: 'Design the three supplied endpoints. In design, name each package (controller, service, repository, model) and describe its responsibilities and dependencies.',
+        format: 'Return exactly five short steps in dependency order, including independent checks within those five entries. Keep each other field under 1,500 characters.' },
+      { design: str, steps: { type: 'array', items: str }, risks: str, invariants: str }, { maxStringLength: 5000 })],
     ['greenfield-test-plan', context => live(context, 'validator', 'test-plan.json',
       { scenario: 'plan the greenfield acceptance checks before any product code exists', contract,
         format: 'Use no more than four short sentences in each field.',
@@ -197,7 +199,7 @@ export function greenfieldChecks(root, stateDir, agent = codexTask) {
 }
 
 function requireApproval(context) {
-  if (JSON.stringify(context.plan) !== JSON.stringify(greenfieldPlan())
+  if (JSON.stringify(context.plan) !== JSON.stringify(greenfieldPlan(hasReleaseNotes(context.plan)))
       || context.states['design.approval']?.state !== 'approved') {
     throw Object.assign(new Error('Greenfield design requires human approval'), { code: 'DESIGN_NOT_APPROVED' });
   }

@@ -40,9 +40,10 @@ export async function codexTask(root, role, input, properties, { maxStringLength
       throw Object.assign(new Error('Incomplete Codex event stream'), { code: 'CODEX_INCOMPLETE' });
     }
     const value = JSON.parse(raw);
-    if (!value || Array.isArray(value) || Object.keys(value).length !== Object.keys(properties).length
-        || Object.entries(properties).some(([key, contract]) => !matches(value[key], contract, maxStringLength))) {
-      throw Object.assign(new Error('Invalid role output'), { code: 'CODEX_CONTRACT', detail: { role, thread } });
+    const invalidFields = Object.entries(properties).filter(([key, contract]) => !matches(value?.[key], contract, maxStringLength))
+      .map(([key]) => key);
+    if (!value || Array.isArray(value) || Object.keys(value).length !== Object.keys(properties).length || invalidFields.length) {
+      throw Object.assign(new Error('Invalid role output'), { code: 'CODEX_CONTRACT', detail: { role, thread, invalidFields } });
     }
     return { value, detail: { role, adapter: 'codex-cli', thread, exit: result.exit, usage: completion.usage } };
   } finally {

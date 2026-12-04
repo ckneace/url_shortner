@@ -3,9 +3,10 @@ import { dirname, join } from 'node:path';
 
 import { codexTask } from './codex.mjs';
 import { copyProjectFile, git, mavenTestEnv, runArtifacts, snapshotFiles, sourceFiles, verifyMaven } from './security.mjs';
-import { digest } from './workflow.mjs';
+import { digest, hasReleaseNotes, releaseTasks } from './workflow.mjs';
 
 const migrationDir = 'src/main/resources/db/migration/';
+const preExpirationRef = '8fa28e3b68a9585a1a5b1dafe154dba88eb17c64';
 const initialMigration = migrationDir + 'V1__create_url_mappings.sql';
 export const expirationMigration = migrationDir + 'V2__add_url_expiration.sql';
 const migration = 'ALTER TABLE url_mappings ADD COLUMN expires_at TIMESTAMPTZ;\n';
@@ -33,7 +34,7 @@ const policy = {
   analytics: 'Expired links retain read-only analytics. Unknown codes still return 404.',
 };
 
-export function brownfieldPlan(baselineRun) {
+export function brownfieldPlan(baselineRun, withNotes = false) {
   if (baselineRun && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(baselineRun)) {
     throw new Error('Expected a saved brownfield run ID');
   }
@@ -48,7 +49,7 @@ export function brownfieldPlan(baselineRun) {
       { id: 'schema.approval', kind: 'approval', dependsOn: ['schema.propose'] },
       { id: 'validation.maven', kind: 'check', check: 'brownfield-verify', dependsOn: ['schema.approval'] },
       { id: 'validation.review', kind: 'check', check: 'brownfield-validator', dependsOn: ['validation.maven'] },
-      { id: 'release.approval', kind: 'approval', dependsOn: ['validation.review'] },
+      ...releaseTasks('validation.review', withNotes),
     ],
   };
 }
@@ -66,17 +67,21 @@ export function brownfieldChecks(root, stateDir, agent = codexTask) {
     }],
     ['brownfield-review', async context => {
       const snapshot = await evidence(context, 'baseline.snapshot', 'baseline.json');
-      const schema = await git(checkout(context), 'show', snapshot.commit + ':' + initialMigration);
+      const paths = [initialMigration, ...['controller/UrlController', 'service/UrlService', 'repository/JdbcUrlRepository']
+        .map(name => base + name + '.java')];
+      const sources = await Promise.all(paths.map(async path => [path,
+        await git(checkout(context), 'show', snapshot.commit + ':' + path)]));
       const result = await agent(root, 'planner', {
         scenario: 'brownfield link expiration',
-        current: { schema, create: 'insert a mapping', redirect: 'UPDATE with atomic increment and RETURNING' },
-        proposed: { policy, migration },
+        current: Object.fromEntries(sources),
+        proposed: { policy, migration, affectedPaths: changed },
+        verify: acceptance,
       }, { impact: str, migrationRisk: str, acceptance: str });
       return { evidence: await artifact(context, 'schema-review.json', { policy, migration, ...result.value }),
         detail: result.detail };
     }],
     ['brownfield-verify', async context => {
-      if (JSON.stringify(context.plan) !== JSON.stringify(brownfieldPlan(context.plan.baselineRun))
+      if (JSON.stringify(context.plan) !== JSON.stringify(brownfieldPlan(context.plan.baselineRun, hasReleaseNotes(context.plan)))
           || context.states['schema.approval']?.state !== 'approved') {
         throw Object.assign(new Error('The migration requires explicit approval'), { code: 'SCHEMA_NOT_APPROVED' });
       }
@@ -123,7 +128,7 @@ async function captureBaseline(root, cwd) {
   const migrated = await lstat(join(root, expirationMigration)).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
-  if (migrated) throw new Error('Pass the ID of a saved pre-expiration brownfield run to replay');
+  if (migrated) return checkoutBaseline(root, cwd, preExpirationRef);
   return snapshotFiles(root, cwd, [...sourceFiles, securityProfile],
     'brownfield-demo', 'Snapshot service before link expiration');
 }
@@ -133,9 +138,15 @@ async function restoreBaseline(stateDir, cwd, runId) {
   const previousCheckout = join(saved, 'checkout');
   if (await realpath(previousCheckout) !== previousCheckout) throw new Error('Invalid baseline checkout');
   const snapshot = JSON.parse(await readFile(join(saved, 'baseline.json'), 'utf8'));
-  if (!/^[a-f0-9]{40}$/.test(snapshot.commit)
-      || await git(previousCheckout, 'rev-parse', snapshot.commit + '^{tree}') !== snapshot.tree
-      || (await git(previousCheckout, 'ls-tree', '-r', '--name-only', snapshot.commit))
+  if (typeof snapshot.tree !== 'string') throw new Error('Missing saved baseline tree');
+  return checkoutBaseline(previousCheckout, cwd, snapshot.commit, snapshot.tree);
+}
+
+async function checkoutBaseline(source, cwd, commit, expectedTree) {
+  if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('Invalid baseline commit');
+  const tree = await git(source, 'rev-parse', commit + '^{tree}');
+  if ((expectedTree && tree !== expectedTree)
+      || (await git(source, 'ls-tree', '-r', '--name-only', commit))
         .split('\n').includes(expirationMigration)) {
     throw new Error('Expected a verified pre-expiration snapshot');
   }
@@ -143,7 +154,7 @@ async function restoreBaseline(stateDir, cwd, runId) {
   if (await realpath(dirname(cwd)) !== dirname(cwd)) throw new Error('Invalid run directory');
   await mkdir(cwd, { mode: 0o700 });
   await git(cwd, 'init', '-q', '-b', 'brownfield-demo');
-  await git(cwd, 'fetch', '--no-tags', previousCheckout, snapshot.commit);
+  await git(cwd, 'fetch', '--no-tags', source, commit);
   await git(cwd, 'checkout', '-B', 'brownfield-demo', 'FETCH_HEAD');
-  return snapshot;
+  return { commit, tree };
 }

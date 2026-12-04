@@ -114,7 +114,7 @@ The application remains one process and one deployable unit. Suggested internal 
 - `migrations`: ordered, transactional schema changes.
 - `logger`: structured, privacy-minimal operational records.
 
-The service layer depends on small clock, generator, and repository interfaces so collision, failure, and time behavior can be tested without mocking the entire application.
+`UrlService` depends on the `UrlRepository` interface and receives a concrete `ShortCodeGenerator` at construction, which keeps collision behavior unit-testable without coupling the use case to Spring. Expiration validation currently reads `Instant.now()` directly; this revision does not introduce a clock abstraction. The PostgreSQL integration tests exercise the persisted expiration boundary, and a clock port should be added only if future time-based rules require more deterministic service-level tests.
 
 ## 5. API contract
 
@@ -167,7 +167,7 @@ Success: `201 Created`
 ```json
 {
   "shortCode": "aZ83KmP2qR",
-  "shortUrl": "http://localhost:3000/aZ83KmP2qR",
+  "shortUrl": "http://127.0.0.1:8080/aZ83KmP2qR",
   "originalUrl": "https://example.com/page"
 }
 ```
@@ -268,7 +268,7 @@ return controlled collision-exhaustion failure
 
 The primary key arbitrates concurrent inserts. The conflict target makes a zero-row result the retry signal for a short-code collision. Other SQL failures surface as storage errors.
 
-The namespace contains `62^10`, approximately `8.39e17`, codes. At one million stored links, the birthday-bound probability of at least one collision is approximately `6e-7`; the retry path still remains mandatory and testable. The generator is injectable so tests can force collisions and RNG failures.
+The namespace contains `62^10`, approximately `8.39e17`, codes. At one million stored links, the birthday-bound probability of at least one collision is approximately `6e-7`; the retry path still remains mandatory and testable. `UrlService` receives the generator at construction, so unit tests force collision sequences. Direct secure-random failure injection is not implemented; an unexpected generator failure is handled by the shared sanitized `500` response path.
 
 Alternatives:
 
@@ -287,10 +287,11 @@ Use one prepared statement:
 UPDATE url_mappings
 SET click_count = click_count + 1
 WHERE short_code = ?
+  AND (expires_at IS NULL OR expires_at > statement_timestamp())
 RETURNING original_url;
 ```
 
-The row update is atomic and avoids a read-modify-write race. No returned row means `404`. A returned row supplies the destination for the subsequent `302`. The response is sent only after the statement commits.
+The row update is atomic and avoids a read-modify-write race. A returned row supplies the destination for the subsequent `302`, which is sent only after the statement commits. No returned row can mean that the code is absent or expired; the repository performs a second existence check for an expired row so the service returns `410` for expiration and `404` otherwise. No baseline API deletes links or changes their expiration concurrently.
 
 This chooses consistency over redirect availability: a failed counter update blocks redirect. The alternative—redirect first and update best-effort—keeps links available during an analytics outage but can lose increments and fails the simplest interpretation of URL-03. A durable event queue could separate these concerns at scale, but it is unjustified in this prototype.
 
@@ -355,18 +356,20 @@ Useful local counters include request totals by route/status, create failures by
 
 Tests use JUnit 5, Maven Surefire/Failsafe, an ephemeral HTTP port, and a disposable PostgreSQL database. Run unit tests with `mvn test` and run the complete suite with `mvn verify` against the configured test database. The complete suite requires a real PostgreSQL connection.
 
-| Requirement | Deterministic evidence |
+The implemented suite recorded for this revision contains 19 unit tests and 9 PostgreSQL-backed integration tests, with zero failures, errors, or skips. The table below describes implemented evidence rather than planned coverage.
+
+| Requirement | Implemented deterministic evidence |
 |---|---|
 | URL-01 | Create valid HTTP and HTTPS links; assert status, response contract, Base62 length, configured base URL, and independent codes for duplicate destinations. |
 | URL-02 | Known code returns exact `302` and `Location`; unknown, malformed, and extra-segment paths return `404`; query input is not appended. |
 | URL-03 | Issue at least 100 concurrent GETs; assert every successful response is `302` and the final count equals the successful-response count; analytics reads do not increment. |
 | URL-04 | Create and click, restart the application against the same PostgreSQL database, and verify mapping and count. |
 | URL-05 | Cover missing/null/non-string values, whitespace, control characters, relative URL, unsupported scheme, malformed URL, credentials, over-limit URL, malformed JSON, wrong media type, and oversized body. A trap server confirms create never fetches the destination. |
-| URL-06 | Inject collisions before success; force five collisions; inject RNG/repository/busy failures; assert bounded attempts and sanitized controlled errors. |
+| URL-06 | Force a collision before success and five collisions before exhaustion; rely on the PostgreSQL primary key for uniqueness; hold a row lock to verify a counter timeout returns sanitized `503` without a redirect. |
 
-Additional migration tests cover a fresh database, repeated startup, an unapplied migration, changed checksum, and a deliberately failing migration. Shutdown tests verify the server stops accepting traffic and closes the database.
+The brownfield integration evidence seeds V1 data, injects a deliberately failing V2 and verifies transactional rollback, then applies the approved V2 and verifies the legacy destination and count through HTTP. The suite also verifies expired-link behavior, invalid expiration, and the unchanged no-expiration response shape.
 
-No ORM, general mocking framework, property-test framework, load-test cluster, or browser suite is warranted for these acceptance criteria.
+Direct HTTP evidence for create-path storage failure and secure-random failure, Flyway checksum-tampering coverage, and an explicit graceful-shutdown test are deferred. The shared handlers and startup configuration implement the intended behavior, but this revision does not claim dedicated tests for those cases. Mockito is used narrowly for service collaborators; an ORM, property-test framework, load-test cluster, browser suite, or broader mock-heavy test layer is not warranted for these acceptance criteria.
 
 ## 12. Significant architecture decisions
 

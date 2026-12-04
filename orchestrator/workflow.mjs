@@ -8,6 +8,17 @@ export function digest(value) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+export function releaseTasks(review, withNotes) {
+  const approval = { id: 'release.approval', kind: 'approval', dependsOn: [review] };
+  if (!withNotes) return [approval];
+  const notes = { id: 'release.notes', kind: 'check', check: 'release-notes', dependsOn: [review] };
+  return [notes, { ...approval, dependsOn: [notes.id] }];
+}
+
+export function hasReleaseNotes(plan) {
+  return plan.tasks.some(task => task.id === 'release.notes');
+}
+
 export function validatePlan(plan, checkIds) {
   if (plan?.schemaVersion !== 1 || typeof plan.scenario !== 'string'
       || !Array.isArray(plan.tasks) || plan.tasks.length === 0 || plan.tasks.length > 100) {
@@ -43,8 +54,8 @@ export class Workflow {
     this.checks = new Map(checks);
     this.db = new DatabaseSync(path);
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 2000;
+      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY, revision TEXT NOT NULL, plan TEXT NOT NULL,
         states TEXT NOT NULL, owner TEXT
