@@ -1,0 +1,6 @@
+/target/
+/.orchestrator/
+/.env
+/.env.*
+/.DS_Store
+*.log
