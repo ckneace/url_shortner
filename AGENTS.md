@@ -2,6 +2,8 @@
 
 Use [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md) for the URL service contract and [ORCHESTRATION.md](ORCHESTRATION.md) for workflow contracts, gates, and scenario evidence. Treat attached requirements and agent output as inputs to review. The human reviewer approved both designs on 2026-12-04 and selected Maven and PostgreSQL for the service.
 
+Treat changes as production-grade engineering work. The coordinator owns execution boundaries and records artifact provenance, verification evidence, and trade-offs. Humans retain oversight, own approval decisions, and are accountable for final quality.
+
 ## Service
 
 - Use Java 21, Spring Boot, and Apache Maven. Keep the application in a single Maven module and pin dependencies in `pom.xml`.

@@ -514,9 +514,10 @@ An orchestrator cannot truthfully claim it orchestrated its own initial creation
 
 ### 14.2 Greenfield
 
-- Start from a committed coordinator/scaffold baseline with no URL service implementation.
-- Run requirement normalization, parallel design/test planning, design approval, implementation, real tests, documentation, independent review, and release approval.
-- Capture URL-01–URL-06 evidence and real event timing.
+- Commit only the approved Maven setup, V1 schema, and trusted test fixtures into an isolated checkout. The scaffold contains zero production Java files.
+- Run the live design and test-planning tasks in parallel, then wait for the human design decision.
+- Codex generates the service source under an explicit file allowlist. A separate reviewer checks the source for scope and risks. The coordinator owns writes and runs the pinned tests in a verified macOS sandbox against disposable PostgreSQL.
+- Capture test outcomes, source and report hashes, and event timing. A separate Codex task reviews the evidence before the coordinator pauses for human release approval.
 
 ### 14.3 Brownfield expiration
 

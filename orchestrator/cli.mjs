@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { brownfieldChecks, brownfieldPlan } from './brownfield.mjs';
+import { greenfieldChecks, greenfieldPlan } from './greenfield.mjs';
 import { securityChecks, securityPlan } from './security.mjs';
 import { digest, Workflow } from './workflow.mjs';
 
@@ -21,14 +22,15 @@ const checks = new Map([
   ['setup-file', checkFiles(['README.md'])],
   ...securityChecks(root, statePath),
   ...brownfieldChecks(root, statePath),
+  ...greenfieldChecks(root, statePath),
 ]);
 
 const [command, id, gate, hash, source] = process.argv.slice(2);
-const usage = 'Usage: node orchestrator/cli.mjs brownfield-start [prior-run-id] | brownfield-retry <id> | security-start | security-replan <id> <clarification-subject> <human-source>\n'
+const usage = 'Usage: node orchestrator/cli.mjs greenfield-start | greenfield-retry <id> | brownfield-start [prior-run-id] | brownfield-retry <id> | security-start | security-replan <id> <clarification-subject> <human-source>\n'
   + '   or: plan <file> | run <id> | status <id> | approve|reject <id> <gate> <subject> [human-source]';
 try {
-  if (!['security-start', 'brownfield-start'].includes(command) && (!id
-      || !['plan', 'run', 'status', 'approve', 'reject', 'security-replan', 'brownfield-retry'].includes(command)
+  if (!['security-start', 'brownfield-start', 'greenfield-start'].includes(command) && (!id
+      || !['plan', 'run', 'status', 'approve', 'reject', 'security-replan', 'brownfield-retry', 'greenfield-retry'].includes(command)
       || (['approve', 'reject', 'security-replan'].includes(command) && (!gate || !hash)))) {
     throw new Error(usage);
   }
@@ -42,6 +44,13 @@ try {
   const workflow = new Workflow(stateFile, checks);
   try {
     let result;
+    if (command === 'greenfield-start') result = workflow.create(greenfieldPlan());
+    if (command === 'greenfield-retry') {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw new Error('Expected a greenfield run ID');
+      const diagnostic = resolve(statePath, id, 'compile-diagnostic.json');
+      if (await realpath(diagnostic) !== diagnostic) throw new Error('Expected the scoped compiler diagnostic');
+      result = workflow.retryGreenfield(id);
+    }
     if (command === 'security-start') result = workflow.create(securityPlan());
     if (command === 'brownfield-start') result = workflow.create(brownfieldPlan(id));
     if (command === 'brownfield-retry') result = workflow.retryRestoredBrownfield(id);
@@ -50,8 +59,8 @@ try {
     }
     if (command === 'plan') {
       const candidate = JSON.parse(await readFile(id, 'utf8'));
-      if (['creation-rate-limit', 'url-expiration'].includes(candidate?.scenario) || candidate?.tasks?.some(task =>
-        typeof task?.check === 'string' && /^(security|brownfield)-/.test(task.check))) {
+      if (['creation-rate-limit', 'url-expiration', 'basic-url-shortener'].includes(candidate?.scenario)
+          || candidate?.tasks?.some(task => typeof task?.check === 'string' && /^(security|brownfield|greenfield)-/.test(task.check))) {
         throw new Error('Use the built-in start command for the gated scenario');
       }
       result = workflow.create(candidate);

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { brownfieldChecks, brownfieldPlan } from './brownfield.mjs';
+import { greenfieldChecks, greenfieldPlan } from './greenfield.mjs';
 import { securityChecks, securityPlan } from './security.mjs';
 import { digest, validatePlan, Workflow } from './workflow.mjs';
 
@@ -159,6 +160,37 @@ test('brownfield validation refuses to apply a migration before schema approval'
   const checks = new Map(brownfieldChecks('/unused', '/unused', () => assert.fail('Agent must not run')));
   await assert.rejects(checks.get('brownfield-verify')({ plan: brownfieldPlan(), states: {} }),
     { code: 'SCHEMA_NOT_APPROVED' });
+});
+
+test('greenfield generation and Maven cannot bypass the reviewed design', async () => {
+  const checks = new Map(greenfieldChecks('/unused', '/unused', () => assert.fail('Agent must not run')));
+  for (const step of ['greenfield-generate', 'greenfield-maven']) {
+    await assert.rejects(checks.get(step)({ plan: greenfieldPlan(), states: {} }),
+      { code: 'DESIGN_NOT_APPROVED' });
+  }
+});
+
+test('greenfield repairs re-review the candidate and stop after one retry', async () => {
+  const workflow = new Workflow(':memory:', [
+    ['draft', () => artifact], ['source', () => artifact], ['tests', () => []],
+  ]);
+  try {
+    const initial = { ...plan(gate('design.approval', []), check('generate', ['design.approval'], 'draft'),
+      check('source-review', ['generate'], 'source'), check('maven', ['source-review'], 'tests')),
+    scenario: 'basic-url-shortener' };
+    const { id } = workflow.create(initial);
+    assert.throws(() => workflow.retryGreenfield(id), /failed Maven verification/);
+    assert.equal(await workflow.run(id), 'awaiting_approval');
+    const subject = workflow.status(id).tasks['design.approval'].subject;
+    workflow.decide(id, 'design.approval', subject, true, 'Simulated test approval');
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.equal(workflow.retryGreenfield(id).state, 'pending');
+    assert.equal(await workflow.run(id), 'stopped');
+    assert.equal(workflow.status(id).tasks['source-review'].attempts, 2);
+    assert.throws(() => workflow.retryGreenfield(id), /failed Maven verification/);
+  } finally {
+    workflow.close();
+  }
 });
 
 test('brownfield retry requires verified restoration and remains bounded', async () => {

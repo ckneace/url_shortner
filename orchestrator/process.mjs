@@ -5,14 +5,17 @@ export function hostEnv(extra = {}) {
   return { ...Object.fromEntries(keys.filter(key => process.env[key]).map(key => [key, process.env[key]])), ...extra };
 }
 
-export function runProcess(command, args, { cwd, env = hostEnv(), input = '', timeout = 30_000 } = {}) {
+export function runProcess(command, args, { cwd, env = hostEnv(), input = '', timeout = 30_000,
+  captureStderr = false } = {}) {
   return new Promise((resolve, reject) => {
     const detached = process.platform !== 'win32';
     const child = spawn(command, args, {
       cwd, env, detached, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
     });
     const output = [];
+    const errors = [];
     let bytes = 0;
+    let errorBytes = 0;
     let failure;
     function stop(code) {
       if (failure) return;
@@ -29,7 +32,10 @@ export function runProcess(command, args, { cwd, env = hostEnv(), input = '', ti
       if (bytes > 1024 * 1024) stop('OUTPUT_LIMIT');
       else output.push(chunk);
     });
-    child.stderr.resume();
+    child.stderr.on('data', chunk => {
+      if (captureStderr && errorBytes < 32 * 1024) errors.push(chunk.subarray(0, 32 * 1024 - errorBytes));
+      errorBytes += chunk.length;
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(input);
     child.on('error', error => {
@@ -41,7 +47,8 @@ export function runProcess(command, args, { cwd, env = hostEnv(), input = '', ti
       if (failure) {
         reject(Object.assign(new Error(failure), { code: failure, detail: { command, exit, signal } }));
       } else {
-        resolve({ exit, stdout: Buffer.concat(output).toString('utf8') });
+        resolve({ exit, stdout: Buffer.concat(output).toString('utf8'),
+          ...(captureStderr ? { stderr: Buffer.concat(errors).toString('utf8') } : {}) });
       }
     });
   });

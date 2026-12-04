@@ -58,6 +58,20 @@ Use the printed run ID in later commands. Inspect the evidence and copy the wait
 
 This workspace review verifies local files and coordinator control flow.
 
+### Greenfield URL shortener scenario
+
+The `greenfield-demo` branch preserves the clean scaffold and the approved generated service. To check that branch directly, configure the disposable PostgreSQL variables above and select the five greenfield HTTP tests:
+
+```sh
+mvn '-Dit.test=UrlApiIT#createsAndRedirectsUsingTheConfiguredOriginAndOriginalDestination+countsAllOneHundredConcurrentRedirects+preservesLinksAndCountsAcrossApplicationRestart+rejectsBadBodiesAndNeverFetchesDestination+returns503AndDoesNotRedirectWhenTheCounterCannotCommit' verify
+```
+
+Use `node orchestrator/cli.mjs greenfield-start` to create a run, then `run RUN_ID` to scaffold the approved build, V1 schema, and regression fixtures. Codex prepares the design and test plan in parallel. Review the waiting design subject and record human approval with `approve RUN_ID design.approval SUBJECT 'source of approval'`.
+
+Run again with the disposable PostgreSQL test variables and a warmed `MAVEN_REPO_LOCAL`. Codex produces Java source and a separate invocation reviews it. The coordinator alone writes the reviewed compilation units and runs offline Maven. The macOS runner checks that it blocks workspace-external reads and writes and non-loopback network access before running generated code. Run evidence and the isolated Git checkout are under `.orchestrator/`. The final reviewer sees actual test evidence. The human owns release approval.
+
+If the first generated candidate fails compilation, `greenfield-retry RUN_ID` permits one bounded repair using the recorded compiler diagnostics, then repeats source review and tests under the same design approval.
+
 ### Live security scenario
 
 Use an authenticated Codex CLI, a warm Maven cache, and the loopback PostgreSQL test database configured above. Run the following commands with the `node orchestrator/cli.mjs` prefix.

@@ -110,7 +110,7 @@ export class Workflow {
       if (gate?.state !== 'awaiting_approval' || gate.subject !== subject) {
         throw new Error('The gate is not awaiting a decision for that subject');
       }
-      if (['creation-rate-limit', 'url-expiration'].includes(run.plan.scenario) && !source?.trim()) {
+      if (['creation-rate-limit', 'url-expiration', 'basic-url-shortener'].includes(run.plan.scenario) && !source?.trim()) {
         throw new Error('Record the human decision source for this scenario');
       }
       if (run.plan.scenario === 'creation-rate-limit' && taskId === 'scope.clarify' && approve) {
@@ -174,6 +174,26 @@ export class Workflow {
       task.state = 'pending';
       this.save(run);
       this.event(id, 'recovery.retry_authorized', 'validation.maven', { previousAttempt: task.attempts });
+      return { state: 'pending' };
+    });
+  }
+
+  retryGreenfield(id) {
+    return this.transaction(() => {
+      const run = this.read(id);
+      const generate = run.states.generate;
+      const sourceReview = run.states['source-review'];
+      const maven = run.states.maven;
+      if (run.owner || run.plan.scenario !== 'basic-url-shortener'
+          || run.states['design.approval']?.state !== 'approved'
+          || generate?.state !== 'succeeded' || sourceReview?.state !== 'succeeded'
+          || maven?.state !== 'failed' || maven.attempts !== 1) {
+        throw new Error('One greenfield repair is available after failed Maven verification');
+      }
+      this.event(id, 'recovery.greenfield_repair', 'generate',
+        { original: generate.evidence, review: sourceReview.evidence, revision: run.revision });
+      for (const task of [generate, sourceReview, maven]) task.state = 'pending';
+      this.save(run);
       return { state: 'pending' };
     });
   }

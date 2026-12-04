@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { hostEnv, runProcess } from './process.mjs';
 
-export async function codexTask(root, role, input, properties) {
+export async function codexTask(root, role, input, properties, { maxStringLength = 2000 } = {}) {
   const instructions = await readFile(join(root, 'agents', role + '.md'), 'utf8');
   const scratch = await mkdtemp(join(tmpdir(), 'shortener-codex-'));
   try {
@@ -41,8 +41,8 @@ export async function codexTask(root, role, input, properties) {
     }
     const value = JSON.parse(raw);
     if (!value || Array.isArray(value) || Object.keys(value).length !== Object.keys(properties).length
-        || Object.entries(properties).some(([key, contract]) => !matches(value[key], contract))) {
-      throw Object.assign(new Error('Invalid role output'), { code: 'CODEX_CONTRACT' });
+        || Object.entries(properties).some(([key, contract]) => !matches(value[key], contract, maxStringLength))) {
+      throw Object.assign(new Error('Invalid role output'), { code: 'CODEX_CONTRACT', detail: { role, thread } });
     }
     return { value, detail: { role, adapter: 'codex-cli', thread, exit: result.exit, usage: completion.usage } };
   } finally {
@@ -50,13 +50,13 @@ export async function codexTask(root, role, input, properties) {
   }
 }
 
-function matches(value, contract) {
+function matches(value, contract, maxStringLength) {
   if (contract.enum && !contract.enum.includes(value)) return false;
   if (contract.type === 'integer') return Number.isSafeInteger(value);
-  if (contract.type === 'string') return typeof value === 'string' && value.length > 0 && value.length < 2000;
+  if (contract.type === 'string') return typeof value === 'string' && value.length > 0 && value.length < maxStringLength;
   if (contract.type === 'array') {
     return Array.isArray(value) && value.length > 0 && value.length < 12
-      && value.every(item => matches(item, contract.items));
+      && value.every(item => matches(item, contract.items, maxStringLength));
   }
   return false;
 }
