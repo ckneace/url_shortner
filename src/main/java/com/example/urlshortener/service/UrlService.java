@@ -45,10 +45,11 @@ public final class UrlService {
 
     public URI recordRedirect(String code) {
         var destination = repository.incrementClicksAndGetDestination(code);
-        if (destination.isPresent()) {
-            return URI.create(destination.get());
+        if (destination.isEmpty()) {
+            var reason = repository.isExpired(code) ? LINK_EXPIRED : LINK_NOT_FOUND;
+            throw new UrlServiceException(reason);
         }
-        throw new UrlServiceException(repository.isExpired(code) ? LINK_EXPIRED : LINK_NOT_FOUND);
+        return URI.create(destination.get());
     }
 
     public UrlAnalytics getAnalytics(String code) {

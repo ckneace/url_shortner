@@ -25,45 +25,56 @@ class JdbcUrlRepository implements UrlRepository {
     @Override
     public boolean insert(String shortCode, String destination, Instant expiresAt) {
         var timestamp = expiresAt == null ? null : expiresAt.atOffset(ZoneOffset.UTC);
-        return execute(() -> jdbc.sql("""
+        return withStorageErrorHandling(() -> jdbc.sql("""
                 INSERT INTO url_mappings (short_code, original_url, expires_at)
                 VALUES (:shortCode, :destination, :expiresAt)
                 ON CONFLICT (short_code) DO NOTHING
-                """).param("shortCode", shortCode).param("destination", destination)
-                .param("expiresAt", timestamp, Types.TIMESTAMP_WITH_TIMEZONE).update() == 1);
+                """)
+                .param("shortCode", shortCode)
+                .param("destination", destination)
+                .param("expiresAt", timestamp, Types.TIMESTAMP_WITH_TIMEZONE)
+                .update() == 1);
     }
 
     @Override
     public Optional<String> incrementClicksAndGetDestination(String shortCode) {
         // The expiration decision and increment share the same database statement.
-        return execute(() -> jdbc.sql("""
+        return withStorageErrorHandling(() -> jdbc.sql("""
                 UPDATE url_mappings
                 SET click_count = click_count + 1
                 WHERE short_code = ?
                   AND (expires_at IS NULL OR expires_at > statement_timestamp())
                 RETURNING original_url
-                """).param(shortCode).query(String.class).optional());
+                """)
+                .param(shortCode)
+                .query(String.class)
+                .optional());
     }
 
     @Override
     public boolean isExpired(String shortCode) {
-        return execute(() -> jdbc.sql("""
+        return withStorageErrorHandling(() -> jdbc.sql("""
                 SELECT EXISTS (
                     SELECT 1 FROM url_mappings
                     WHERE short_code = ? AND expires_at <= statement_timestamp()
                 )
-                """).param(shortCode).query(Boolean.class).single());
+                """)
+                .param(shortCode)
+                .query(Boolean.class)
+                .single());
     }
 
     @Override
     public Optional<Long> findClickCount(String shortCode) {
-        return execute(() -> jdbc.sql("SELECT click_count FROM url_mappings WHERE short_code = ?")
-                .param(shortCode).query(Long.class).optional());
+        return withStorageErrorHandling(() -> jdbc.sql("SELECT click_count FROM url_mappings WHERE short_code = ?")
+                .param(shortCode)
+                .query(Long.class)
+                .optional());
     }
 
-    private static <T> T execute(Supplier<T> statement) {
+    private static <T> T withStorageErrorHandling(Supplier<T> operation) {
         try {
-            return statement.get();
+            return operation.get();
         } catch (DataAccessException exception) {
             throw new UrlServiceException(STORAGE_UNAVAILABLE, exception);
         }

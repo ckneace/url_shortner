@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 class UrlRequestBodyReader {
     private static final int BODY_LIMIT_BYTES = 16 * 1024;
-    private static final Set<String> CREATE_FIELDS = Set.of("url", "expiresAt");
+    private static final Set<String> ALLOWED_FIELDS = Set.of("url", "expiresAt");
 
     private final ObjectReader json;
 
@@ -36,7 +36,7 @@ class UrlRequestBodyReader {
             throw bodyTooLarge();
         }
         JsonNode body = readJson(bytes);
-        if (!body.isObject() || body.properties().stream().anyMatch(field -> !CREATE_FIELDS.contains(field.getKey()))) {
+        if (!hasAllowedShape(body)) {
             throw new ApiProblem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Expected a JSON object containing url");
         }
         JsonNode expiresAt = body.path("expiresAt");
@@ -45,6 +45,11 @@ class UrlRequestBodyReader {
         }
         JsonNode url = body.path("url");
         return new CreateUrlRequest(url.textValue(), expiresAt.textValue());
+    }
+
+    private static boolean hasAllowedShape(JsonNode body) {
+        return body.isObject()
+                && body.properties().stream().allMatch(field -> ALLOWED_FIELDS.contains(field.getKey()));
     }
 
     private JsonNode readJson(byte[] bytes) throws IOException {
