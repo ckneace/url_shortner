@@ -11,7 +11,7 @@ For the delivered capabilities, actual scenario records, measured metrics, and l
 
 ## 1. Design summary
 
-Build a small deterministic Node.js coordinator around the installed Codex CLI. The coordinator, not an agent, owns the task graph, lifecycle state, permissions, approval gates, validation, retries, rollback/safe stop, replanning, and metrics. Codex supplies bounded role-based engineering work through one adapter. A fake adapter exists only for deterministic coordinator tests and can never count as live execution evidence.
+The Python coordinator owns the task graph, lifecycle state, permissions, approval gates, validation, retries, rollback, replanning, and metrics. It invokes the Codex CLI for bounded role-based engineering work. Test fixtures use simulated decisions and agent responses. Live runs record actual Codex tasks and human decisions.
 
 The minimum actors are:
 
@@ -34,7 +34,7 @@ The coordinator is software, not a fourth agent. Documentation is a task, not a 
 | CLI controls | Installed help exposes read-only/workspace-write sandboxes, JSONL events, JSON Schema output, working-directory selection, ephemeral runs, resume/fork, and managed worktrees. |
 | Host access | In the managed development environment, the CLI needed permission to access its own state under the user's Codex directory. The inner agent still ran with `--sandbox read-only`. |
 | Git | 2.54.0; target repository is valid but has no commits. |
-| Runtime/store | Node 26.9.0 with built-in SQLite; SQLite CLI 3.50.6; `jq` 1.7.1. |
+| Runtime/store | Python 3.9.6 with SQLite 3.54.0 verified for the Python port. |
 | Service toolchain | Java 21 is available. Maven, PostgreSQL and `psql` were absent from PATH during review. The service preflight must check the Maven entry point and reach a disposable PostgreSQL database. |
 
 The smoke run verifies executable live-agent access and JSONL output. JSON Schema enforcement, workspace-write behavior, timeout termination, and worktree isolation remain preflight checks before the first real mutation. Capability advertised by `--help` is not treated as executed evidence.
@@ -76,7 +76,7 @@ Non-goals:
 Human reviewer
   | plan / run / approve / reject / replan / resume / report
   v
-Coordinator CLI (deterministic Node process)
+Coordinator CLI (deterministic Python process)
   |-- Graph validator and scheduler
   |-- Lifecycle and policy engine
   |-- Context/lineage builder
@@ -123,7 +123,7 @@ Minimum tables:
 
 State transitions and their event records commit in the same transaction. SQLite uses WAL and one coordinator writer. A run lease prevents two coordinator processes from dispatching the same run. A stale lease is never silently stolen: the operator verifies the recorded PID/process, then explicitly resumes recovery.
 
-Artifacts live under `.orchestrator/runs/<run-id>/artifacts/` and are immutable by convention. The database records their digests and lineage. Local files can still be edited by someone with filesystem access, so this is auditable, not tamper-proof.
+Artifacts live under `.orchestrator/<run-id>/`. The coordinator writes files once and verifies their recorded hashes when reusing them. A user with filesystem access can edit the local state or artifacts, so production audit integrity would require a protected store.
 
 ### 4.3 Codex CLI adapter
 
@@ -147,8 +147,7 @@ The adapter accepts only a schema-valid final result containing task status, art
 Deterministic commands are checked into coordinator configuration and selected by a fixed `commandId`. An agent cannot invent or interpolate a shell command. Initial allowlist:
 
 - `mvn -B -o test` for service unit tests and `mvn -B -o verify` for complete service verification, using a pinned Maven entry point and reviewed test configuration
-- `node --test` for coordinator tests
-- `node --check <approved JavaScript file>`
+- `python3 -m unittest orchestrator.test_workflow` for coordinator tests
 - `git diff --check`
 - `git status --porcelain`
 - repository-owned smoke-test entry points whose exact argument vectors are reviewed and committed
@@ -594,7 +593,7 @@ Before a live greenfield claim, tests must at minimum prove:
 
 | ID | Decision and rationale | Advantages | Disadvantages/limits |
 |---|---|---|---|
-| O-01 | One Node coordinator around Codex CLI. | Reuses verified runtime; executable and portable; no new agent framework. | CLI/version behavior is an external dependency; live calls have cost/latency. |
+| O-01 | One Python coordinator around the Codex CLI. | Uses standard-library SQLite, subprocesses, concurrency, and tests. Preserves the existing run records and hashes. | The Codex CLI and the macOS generated-code sandbox remain external dependencies. |
 | O-02 | SQLite is canonical state; files hold immutable artifacts. | Transactional transitions, restart safety, simple metrics. | Local single-writer and mutable by filesystem owner. |
 | O-03 | Three role profiles, fresh validator context. | Minimum separation of duties; less prompt/config sprawl. | Planner and architect share one profile; not independent organizations/models. |
 | O-04 | Parallel read-only work; serialized mutations. | Demonstrates joins while avoiding merge/race complexity. | Lower throughput than per-task branches. |
@@ -651,6 +650,6 @@ Brownfield and ambiguous runs depend on an approved greenfield baseline but are 
 
 ## 20. Human decision record
 
-On 2026-12-04 the human reviewer approved both designs and selected Maven and PostgreSQL for the URL service. The Node/Codex coordinator, role boundaries, state store and governance decisions remain approved. The two-hour milestone targets a greenfield slice.
+On 2026-12-04 the human reviewer approved both designs and selected Maven and PostgreSQL for the URL service. On 2026-12-05 the reviewer requested the Python port of the coordinator. The three demos continue to use the same role boundaries, state store, and human approval gates.
 
 Individual demonstration runs still record actual human decisions at their design, scope and release gates. Each gate binds to the content reviewed for that run.

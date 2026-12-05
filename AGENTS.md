@@ -32,7 +32,7 @@ References: [OpenAI AGENTS.md guidance](https://learn.chatgpt.com/docs/agent-con
 
 ## Orchestration
 
-- Use the Node.js coordinator and the existing authorized Codex CLI. SQLite is for coordinator state. PostgreSQL stores product data.
+- Use the Python coordinator and the existing authorized Codex CLI. SQLite stores coordinator state, and PostgreSQL stores product data.
 - Keep Planner/Architect, Developer, and Validator role instructions in separate files under `agents/`. Record inputs, artifact hashes, validation results, and real human decisions with run and task identifiers.
 - Give implementation tasks the specific files or interfaces in scope, the approved behavior and edge cases, and the exact acceptance checks. Record changed files, commands, results, and deviations so the next role can review the work.
 - Allow independent read-only tasks to overlap. Serialize writes in an isolated run worktree and use verified sandbox permissions. Preserve the user's original checkout.
@@ -40,7 +40,7 @@ References: [OpenAI AGENTS.md guidance](https://learn.chatgpt.com/docs/agent-con
 
 ## Validation and data handling
 
-- After the service scaffold exists, run `mvn test` for unit tests and `mvn verify` for the full service suite against a disposable PostgreSQL database. Use the Maven Wrapper when present. Run `node --test` for coordinator tests.
+- After the service scaffold exists, run `mvn test` for unit tests and `mvn verify` for the full service suite against a disposable PostgreSQL database. Use the Maven Wrapper when present. Run `python3 -m unittest orchestrator.test_workflow` for coordinator tests.
 - Use real PostgreSQL for persistence, migration and concurrency checks. Record the commands, exit status and report references. Label mock adapter output as simulated.
 - Keep assignment material private. Use environment-based database configuration and keep credentials, production data, local databases, and raw run artifacts out of Git.
 - Require human approval for material schema, security or scope changes and for release. Pushing, publishing, or deployment requires separate authorization.

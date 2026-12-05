@@ -27,7 +27,7 @@ Approved defaults:
 | Public URL | Built from trusted `PUBLIC_BASE_URL`, never the request `Host` header |
 | Deployment | Local/test only; bind to `127.0.0.1` by default |
 
-The reviewer selected Maven and PostgreSQL. Java 21 is available locally. Maven and PostgreSQL must be made available for the build and integration tests. Docker is optional. The Node coordinator retains its separate local workflow database, as described in `ORCHESTRATION.md`.
+The reviewer selected Maven and PostgreSQL. Java 21 is available locally. Maven and PostgreSQL must be made available for the build and integration tests. Docker is optional. The Python coordinator uses a separate SQLite workflow database, as described in `ORCHESTRATION.md`.
 
 ## 2. Scope and interpretation
 
@@ -78,7 +78,7 @@ Expiration belongs to the separately approved brownfield scenario. V1 remains th
 | Maven | Absent from PATH during review | Provision Maven or run the project wrapper once available. |
 | PostgreSQL/`psql` | Absent from PATH during review | Provision a local PostgreSQL server and a disposable test database. |
 | Docker | Absent from PATH during review | Use a native or existing local PostgreSQL instance. |
-| Node.js and `node:sqlite` | 26.9.0 and built-in SQLite available | Coordinator-only runtime and state store. |
+| Python and `sqlite3` | Python 3.9.6 and SQLite 3.54.0 verified for the port | Coordinator-only runtime and state store. |
 | Git | 2.54.0 | Supports the workflow isolation design. |
 | Repository | Empty, no first commit | A clean baseline commit is a mandatory pre-coding step. |
 

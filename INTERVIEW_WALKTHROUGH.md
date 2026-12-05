@@ -2,7 +2,7 @@
 
 ## 4-minute, 20-second walkthrough
 
-Stay on `main`. Before the interview, [start local PostgreSQL](#rerun-the-service-tests) and load the [`show_run` helper](#show-the-recorded-workflow) in your terminal. Keep the [Planner/Architect role](agents/planner.md) and [coordinator](orchestrator/workflow.mjs) open for the closing step.
+Stay on `main`. In the original checkout, [start local PostgreSQL](#rerun-the-service-tests) and load the [`show_run` helper](#show-the-recorded-workflow). In a fresh clone, keep the [portable evidence](evidence/demo-runs.json) open for the original demos. Use the [code tour](README.md#code-tour) to pick files to show and keep the [Planner/Architect role](agents/planner.md) and [coordinator](orchestrator/workflow.py) open for the closing step.
 
 | Time | Show | Say |
 | --- | --- | --- |
@@ -10,11 +10,11 @@ Stay on `main`. Before the interview, [start local PostgreSQL](#rerun-the-servic
 | **0:25–1:05** | `show_run "$greenfield"` | “We started from a scaffold with trusted tests. I approved the plan before Codex generated the service. When the first build failed, the coordinator allowed one repair. A separate review and passing tests came before my release approval.” |
 | **1:05–2:25** | Start the [brownfield Maven command](#rerun-the-service-tests). Show `show_run "$brownfield"` and Maven’s `BUILD SUCCESS`. | “This service already had data. I approved one nullable expiration column. We tested a broken migration on purpose and verified that PostgreSQL rolled it back. The real migration preserved the old link and its click count. Expired links return `410` without adding clicks.” |
 | **2:25–3:15** | `show_run "$security"`. Point to `scope.selected`, `plan.revised`, and the two approvals. | “The request was to make the service more secure. I chose creation-only rate limiting with authentication outside the baseline. The coordinator revised the plan and paused for approval. The eleventh create attempt returned `429` with `Retry-After`, and redirects and analytics still worked.” |
-| **3:15–4:20** | Open the Planner/Architect rules, then find `decide` and `replan` in the [coordinator](orchestrator/workflow.mjs). | “The Planner/Architect defines the design and checks the boundaries between the controller, service, and repository. The Developer proposes the change, and the Validator checks the evidence. The coordinator runs the checks and binds each approval to what I reviewed. I owned the scope and release decisions.” |
+| **3:15–4:20** | Open the Planner/Architect rules, then find `decide` and `replan` in the [coordinator](orchestrator/workflow.py). | “The Planner/Architect defines the design and checks the boundaries between the controller, service, and repository. The Developer proposes the change, and the Validator checks the evidence. The coordinator runs the checks and binds each approval to what I reviewed. I owned the scope and release decisions.” |
 
 ## Three approval records
 
-These are the original local decisions from Dec 4, 2026, Central time. The release subject prefix identifies the evidence approved at that gate. The full subject is available in `node orchestrator/cli.mjs status RUN_ID`.
+These are the original local decisions from Dec 4, 2026, Central time. The release subject prefix identifies the evidence approved at that gate. The full subject is available in `python3 -m orchestrator.cli status RUN_ID`.
 
 | Demo | Before execution | Release approved | Release subject prefix |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ brownfield=caa28e27-2afb-446a-9850-94f62647ba33
 security=a9e86d03-dfe0-4bbf-bcfe-91a1b6eae3ed
 
 show_run() {
-  node orchestrator/cli.mjs status "$1" | jq -r '
+  python3 -m orchestrator.cli status "$1" | jq -r '
     .events[]
     | select(.event | test("^(gate\\.approved|scope\\.selected|plan\\.revised|attempt\\.failed|recovery\\.)"))
     | [.at, .event, (.task // "-"), ((.detail.subject // .detail.to // "-")[0:8]), (.detail.source // "-")]
@@ -56,10 +56,10 @@ The Dec 4 dry run against local PostgreSQL finished in about **8 seconds** with 
 | Open | Point out |
 | --- | --- |
 | [Planner/Architect](agents/planner.md), [Developer](agents/developer.md), [Validator](agents/validator.md) | Show the Planner/Architect’s four-package and REST design rules. The Developer proposes source or settings within the approved design. The Validator independently reviews the evidence before human release approval. |
-| [Codex adapter](orchestrator/codex.mjs) | `codexTask` calls the real Codex CLI with the role’s instructions and validates the structured reply. |
-| [Workflow coordinator](orchestrator/workflow.mjs) | `decide` checks the reviewed subject before it records approval. `replan` preserves unaffected evidence and invalidates affected work. The coordinator persists state, runs permitted work in dependency order, and records what happened. |
+| [Codex adapter](orchestrator/codex.py) | `codex_task` calls the real Codex CLI with the role’s instructions and validates the structured reply. |
+| [Workflow coordinator](orchestrator/workflow.py) | `decide` checks the reviewed subject before it records approval. `replan` preserves unaffected evidence and invalidates affected work. The coordinator persists state, runs permitted work in dependency order, and records what happened. |
 
-If asked for a recovery example, show `attempt.failed` and `recovery.retry_authorized` in the brownfield record. The original run restored the isolated checkout after an evidence parsing error, then retried. The fresh Maven run separately exercises PostgreSQL migration rollback.
+If asked for a recovery example, show `attempt.failed` and `recovery.retry_authorized` in the brownfield record. The original run restored the isolated checkout after a validation failure, then retried. The fresh Maven run separately exercises PostgreSQL migration rollback.
 
 ## Rerun the service tests
 
@@ -87,12 +87,12 @@ For the timed demo, run only the brownfield command below. `main` hosts all thre
 mvn --offline --batch-mode -Dstyle.color=never -Dmaven.repo.local="$MAVEN_REPO_LOCAL" verify
 
 # Greenfield. The shared test fixture also includes a separate security case.
-git worktree add --detach ../url-greenfield-demo greenfield-demo
+git worktree add --detach ../url-greenfield-demo origin/greenfield-demo
 mvn -f ../url-greenfield-demo/pom.xml -Dmaven.repo.local="$MAVEN_REPO_LOCAL" \
   '-Dit.test=UrlApiIT#createsAndRedirectsUsingTheConfiguredOriginAndOriginalDestination+countsAllOneHundredConcurrentRedirects+preservesLinksAndCountsAcrossApplicationRestart+rejectsBadBodiesAndNeverFetchesDestination+returns503AndDoesNotRedirectWhenTheCounterCannotCommit' verify
 
 # Security. The suite exercises both the default and security-demo profiles.
-git worktree add --detach ../url-security-demo security-demo
+git worktree add --detach ../url-security-demo origin/security-demo
 mvn -f ../url-security-demo/pom.xml -Dmaven.repo.local="$MAVEN_REPO_LOCAL" verify
 ```
 
@@ -102,12 +102,12 @@ For a live API demo, follow [main’s startup and curl examples](README.md#run-l
 
 ## Start a fresh Codex workflow run
 
-Run these commands from `main` with Node.js 26, a signed-in Codex CLI, a warmed Maven cache, and the local PostgreSQL test setup. The live greenfield runner uses the macOS sandbox.
+Run these commands from `main` with Python 3.9 or newer, SQLite 3.37 or newer, a signed-in Codex CLI, a warmed Maven cache, and the local PostgreSQL test setup. The live greenfield runner uses the macOS sandbox.
 
 | Demo | Start command | First human decision |
 | --- | --- | --- |
-| Greenfield | `node orchestrator/cli.mjs greenfield-start` | `design.approval` |
-| Brownfield | `node orchestrator/cli.mjs brownfield-start` | `schema.approval` |
-| Security | `node orchestrator/cli.mjs security-start` | Choose the creation-only scope, then approve the revised design. |
+| Greenfield | `python3 -m orchestrator.cli greenfield-start` | `design.approval` |
+| Brownfield | `python3 -m orchestrator.cli brownfield-start` | `schema.approval` |
+| Security | `python3 -m orchestrator.cli security-start` | Choose the creation-only scope, then approve the revised design. |
 
-Use the printed ID with `node orchestrator/cli.mjs run RUN_ID` and inspect `node orchestrator/cli.mjs status RUN_ID` at each pause. After a human reviews and approves the exact subject, record it with `node orchestrator/cli.mjs approve RUN_ID GATE SUBJECT 'source of human approval'`, then resume with `run`. At the security clarification pause, record the actual scope decision with `node orchestrator/cli.mjs security-replan RUN_ID CLARIFICATION_SUBJECT 'source of human decision'` and resume to the design gate. The final `release.approval` is a separate decision after validation and release notes. Brownfield uses the pinned V1 commit from a full clone. If the original `.orchestrator/` is unavailable, use the [portable evidence](evidence/demo-runs.json) and [recorded results](ENGINEERING_SUMMARY.md#three-executed-scenarios) for the original demos.
+Use the printed ID with `python3 -m orchestrator.cli run RUN_ID` and inspect `python3 -m orchestrator.cli status RUN_ID` at each pause. After a human reviews and approves the exact subject, record it with `python3 -m orchestrator.cli approve RUN_ID GATE SUBJECT 'source of human approval'`, then resume with `run`. At the security clarification pause, record the actual scope decision with `python3 -m orchestrator.cli security-replan RUN_ID CLARIFICATION_SUBJECT 'source of human decision'` and resume to the design gate. The final `release.approval` is a separate decision after validation and release notes. Brownfield uses the pinned V1 commit from a full clone. If the original `.orchestrator/` is unavailable, use the [portable evidence](evidence/demo-runs.json) and [recorded results](ENGINEERING_SUMMARY.md#three-executed-scenarios) for the original demos.
